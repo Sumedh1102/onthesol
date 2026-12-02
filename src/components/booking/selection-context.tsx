@@ -4,10 +4,11 @@ import { createContext, useCallback, useContext, useMemo, useState, type MouseEv
 import { cn } from "@/lib/utils";
 
 /** What a "Book" button elsewhere on the page asked the booking wizard to select. */
-export type BookingRequest = { kind: "court" | "sport"; slug: string; nonce: number };
-type Ctx = { request: BookingRequest | null; bookCourt: (slug: string) => void; bookSport: (slug: string) => void };
+export type BookingRequest = { kind: "court" | "sport" | "type"; slug: string; nonce: number };
+export type BookingType = "hourly" | "monthly";
+type Ctx = { request: BookingRequest | null; bookCourt: (slug: string) => void; bookSport: (slug: string) => void; bookType: (type: BookingType) => void };
 
-const SelectionContext = createContext<Ctx>({ request: null, bookCourt: () => {}, bookSport: () => {} });
+const SelectionContext = createContext<Ctx>({ request: null, bookCourt: () => {}, bookSport: () => {}, bookType: () => {} });
 
 function scrollToBooking() {
   const target = document.getElementById("book");
@@ -27,14 +28,15 @@ export function BookingSelectionProvider({ children }: { children: ReactNode }) 
     setRequest((prev) => ({ kind, slug, nonce: (prev?.nonce ?? 0) + 1 }));
     scrollToBooking();
     const url = new URL(window.location.href);
-    url.searchParams.delete(kind === "court" ? "sport" : "court");
+    if (kind !== "type") url.searchParams.delete(kind === "court" ? "sport" : "court");
     url.searchParams.set(kind, slug);
     url.hash = "book";
     window.history.replaceState(null, "", url);
   }, []);
   const bookCourt = useCallback((slug: string) => select("court", slug), [select]);
   const bookSport = useCallback((slug: string) => select("sport", slug), [select]);
-  const value = useMemo(() => ({ request, bookCourt, bookSport }), [request, bookCourt, bookSport]);
+  const bookType = useCallback((type: BookingType) => select("type", type), [select]);
+  const value = useMemo(() => ({ request, bookCourt, bookSport, bookType }), [request, bookCourt, bookSport, bookType]);
   return <SelectionContext.Provider value={value}>{children}</SelectionContext.Provider>;
 }
 
@@ -49,23 +51,27 @@ export function useBookingSelection() {
 export function BookLink({
   sport,
   court,
+  type,
   className,
   children,
   "aria-label": ariaLabel,
 }: {
   sport?: string;
   court?: string;
+  /** Open the wizard on hourly or monthly booking. */
+  type?: BookingType;
   className?: string;
   children: ReactNode;
   "aria-label"?: string;
 }) {
-  const { bookCourt, bookSport } = useBookingSelection();
-  const href = court ? `/?court=${encodeURIComponent(court)}#book` : sport ? `/?sport=${encodeURIComponent(sport)}#book` : "/#book";
+  const { bookCourt, bookSport, bookType } = useBookingSelection();
+  const href = court ? `/?court=${encodeURIComponent(court)}#book` : sport ? `/?sport=${encodeURIComponent(sport)}#book` : type ? `/?type=${type}#book` : "/#book";
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0 || !document.getElementById("book")) return;
     e.preventDefault();
     if (court) bookCourt(court);
     else if (sport) bookSport(sport);
+    else if (type) bookType(type);
     else scrollToBooking();
   };
   return (

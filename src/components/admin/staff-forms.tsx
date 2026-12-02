@@ -115,9 +115,9 @@ function ConfirmDialog({
             {state.ok ? (state.message ?? "Done.") : state.error}
           </p>
         ) : null}
-        {children ? <div className="surface-light rounded-xl bg-paper p-4 text-ink">{children}</div> : null}
+        {children ? <div className="rounded-xl bg-paper p-4 text-ink">{children}</div> : null}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghostLight" onClick={onClose} disabled={pending}>
+          <Button variant="outline" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
           <Button type="submit" variant={danger ? "danger" : "primary"} disabled={pending || !!state?.ok}>

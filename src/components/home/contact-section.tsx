@@ -27,7 +27,7 @@ export function ContactSection({ hours }: { hours: BookingHours }) {
             </span>
           ))}
           {directions ? (
-            <a href={directions} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-neon hover:underline">
+            <a href={directions} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-neon-ink hover:underline">
               Get directions <ArrowUpRight aria-hidden className="size-4" />
             </a>
           ) : null}
@@ -42,38 +42,41 @@ export function ContactSection({ hours }: { hours: BookingHours }) {
           <dl className="space-y-2.5">
             {site.openingHours.map((h) => (
               <div key={h.label}>
-                <dt className="text-sm font-normal text-ink-muted">{h.label}</dt>
+                <dt className="text-sm font-normal text-muted">{h.label}</dt>
                 <dd className="tabular text-base">{h.text}</dd>
               </div>
             ))}
           </dl>
-          <span className="mt-2 block text-sm font-normal text-ink-subtle">Online booking: {describeHours(hours)}, daily</span>
+          <span className="mt-2 block text-sm font-normal text-subtle">Online booking: {describeHours(hours)}, daily</span>
         </>
       ),
     },
   ];
 
   return (
-    <section id="contact" aria-labelledby="contact-title" className="scroll-mt-16 border-t border-ink-line bg-ink py-20 sm:py-24">
+    <section id="contact" aria-labelledby="contact-title" className="scroll-mt-16 bg-white py-20 sm:py-24">
       <div className="mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:px-8">
         <div>
-          <p className="eyebrow text-neon">Contact</p>
-          <h2 id="contact-title" className="display mt-4 text-[clamp(2.75rem,6.5vw,5rem)]">
+          <p className="eyebrow text-neon-ink">Contact</p>
+          <h2 id="contact-title" className="display mt-3 text-[clamp(2rem,4.6vw,3.25rem)]">
             Questions?
             <br />
             Talk to us.
           </h2>
-          <p className="mt-5 max-w-md leading-relaxed text-ink-muted">
-            For monthly rental plans, coaching or changes to a booking, get in touch. Mention your booking reference (it starts with{" "}
-            <span className="font-semibold text-white">SP-</span>) so we can find it quickly.
+          <span aria-hidden className="accent-rule mt-5" />
+          <p className="mt-6 max-w-md leading-relaxed text-muted">
+            For monthly rentals, coaching or changes to a booking, get in touch. Mention your booking reference (it starts with{" "}
+            <span className="font-semibold text-ink">SP-</span>) so we can find it quickly.
           </p>
-          <p className="mt-4 max-w-md text-sm text-ink-subtle">Timings and availability are subject to change. Advance booking is recommended.</p>
+          <p className="mt-4 max-w-md text-sm text-subtle">Timings and availability are subject to change. Advance booking is recommended.</p>
         </div>
-        <ul className="grid gap-px self-start overflow-hidden rounded-[var(--radius-card)] border border-ink-line bg-ink-line sm:grid-cols-2">
+        <ul className="grid gap-4 self-start sm:grid-cols-2">
           {items.map(({ icon: Icon, label, content }) => (
-            <li key={label} className="bg-ink-2 p-6 sm:p-7">
-              <Icon aria-hidden className="size-5 text-neon" strokeWidth={1.8} />
-              <p className="eyebrow mt-5 text-ink-subtle">{label}</p>
+            <li key={label} className="card p-6 sm:p-7">
+              <span className="grid size-10 place-items-center rounded-lg bg-sun-soft text-neon-ink">
+                <Icon aria-hidden className="size-5" strokeWidth={1.8} />
+              </span>
+              <p className="eyebrow mt-5 text-subtle">{label}</p>
               <div className="mt-2 text-[1.05rem] leading-relaxed font-medium">{content}</div>
             </li>
           ))}

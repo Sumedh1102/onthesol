@@ -1,110 +1,80 @@
 import { ArrowRight, Info } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
+import facilityHall from "@/assets/images/facility-hall.webp";
 import { BookLink } from "@/components/booking/selection-context";
-import { buttonClass } from "@/components/ui/button";
-import { SPORTS_CONTENT } from "@/content/sports";
+import { SportIcon } from "@/components/booking/sport-icon";
+import { sportContent } from "@/content/sports";
 import { formatMoney } from "@/lib/format";
-import { shortCourtName } from "@/lib/pricing";
-import type { PublicCourt } from "@/server/queries/public";
+import { cn } from "@/lib/utils";
+import type { PublicCourt, PublicSport } from "@/server/queries/public";
 import { SectionHeading } from "./section-heading";
 
-/** Lowest one-hour and two-hour prices among a sport's courts. */
-function fromPrices(courts: PublicCourt[]) {
-  if (!courts.length) return null;
-  return { h1: Math.min(...courts.map((c) => c.price1h)), h2: Math.min(...courts.map((c) => c.price2h)) };
-}
-
-/** The three sports, one row each with the same structure, so none outranks the others. */
-export function SportsOverview({ courts }: { courts: PublicCourt[] }) {
+/**
+ * Every sport the academy offers, from the database: one card each with its picture, a line
+ * about it and the lowest hourly price. Sports without written copy (added later in the
+ * database) use their database description and the facility photo.
+ */
+export function SportsOverview({ sports, courts }: { sports: PublicSport[]; courts: PublicCourt[] }) {
   return (
-    <section id="sports" aria-labelledby="sports-title" className="scroll-mt-16 bg-ink py-20 sm:py-24">
+    <section id="sports" aria-labelledby="sports-title" className="scroll-mt-16 bg-paper py-20 sm:py-24">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionHeading
           id="sports-title"
           eyebrow="Our sports"
-          title="Choose your game."
-          intro="Badminton, pickleball and basketball — each with its own courts, hourly bookings and monthly rental plans."
+          title="Multiple Sports. One Destination."
+          intro="Choose your game, book your court and play at your convenience — by the hour or with a monthly rental."
         />
 
-        <ul className="mt-12 border-b border-ink-line">
-          {SPORTS_CONTENT.map((sport, i) => {
+        <ul className={cn("mt-14 grid gap-6", sports.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3")}>
+          {sports.map((sport) => {
+            const content = sportContent(sport.slug);
             const list = courts.filter((c) => c.sport.slug === sport.slug && c.status !== "INACTIVE");
-            const prices = fromPrices(list);
-            const details = [...list.filter((c) => c.surface).map((c) => `${shortCourtName(c.name, c.sport.name)} – ${c.surface}`), ...sport.highlights];
+            const from = list.length ? Math.min(...list.map((c) => c.price1h)) : null;
+            const summary = content?.headline ?? sport.tagline ?? sport.description ?? `${sport.name} courts for casual play and training.`;
             return (
-              <li
-                key={sport.slug}
-                id={`sport-${sport.slug}`}
-                className="grid scroll-mt-24 gap-6 border-t border-ink-line py-8 sm:py-10 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:gap-10 lg:gap-14"
-              >
-                <div className="relative aspect-[16/10] overflow-hidden rounded-[var(--radius-card)] bg-ink-3">
-                  <Image
-                    src={sport.image}
-                    alt={sport.imageAlt}
-                    fill
-                    sizes="(min-width: 1280px) 520px, (min-width: 768px) 40vw, 100vw"
-                    placeholder="blur"
-                    style={{ objectPosition: sport.focus }}
-                    className="object-cover"
-                  />
-                </div>
-
-                <div className="flex min-w-0 flex-col">
-                  <div className="flex items-baseline gap-4">
-                    <span aria-hidden className="display tabular text-[1.35rem] text-neon">
-                      {String(i + 1).padStart(2, "0")}
+              <li key={sport.slug} id={`sport-${sport.slug}`} className="scroll-mt-24">
+                <BookLink sport={sport.slug} aria-label={`Book ${sport.name}${from ? ` — from ${formatMoney(from)} an hour` : ""}`} className="card card-hover group flex h-full flex-col overflow-hidden">
+                  <div className="relative aspect-[16/10] overflow-hidden bg-ink">
+                    <Image
+                      src={content?.image ?? facilityHall}
+                      alt={content?.imageAlt ?? `${sport.name} at the academy (illustration)`}
+                      fill
+                      sizes="(min-width: 1024px) 31vw, (min-width: 640px) 46vw, 100vw"
+                      placeholder="blur"
+                      style={{ objectPosition: content?.focus ?? "50% 50%" }}
+                      className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
+                    />
+                    <span className="absolute top-3 left-3 rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-ink shadow-sm">
+                      {sport.courtCount} {sport.courtCount === 1 ? "court" : "courts"}
                     </span>
-                    <h3 className="display text-[clamp(2.4rem,5vw,3.5rem)]">{sport.name}</h3>
                   </div>
-                  <p className="mt-4 text-lg font-semibold">{sport.headline}</p>
-                  <p className="mt-2 max-w-xl leading-relaxed text-ink-muted">{sport.summary}</p>
-
-                  {details.length ? (
-                    <ul className="mt-5 space-y-1.5 text-sm font-medium">
-                      {details.map((d) => (
-                        <li key={d} className="flex items-center gap-3">
-                          <span aria-hidden className="h-px w-4 shrink-0 bg-neon" />
-                          {d}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {sport.notice ? (
-                    <p className="mt-5 flex items-start gap-2.5 text-sm font-medium">
-                      <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-neon" />
-                      {sport.notice}
-                    </p>
-                  ) : null}
-
-                  <div className="mt-7 flex flex-wrap items-end justify-between gap-x-8 gap-y-5 border-t border-ink-line pt-5 md:mt-auto">
-                    {prices ? (
-                      <dl className="flex gap-8">
-                        <div>
-                          <dt className="eyebrow text-[0.66rem] text-ink-subtle">1 hour from</dt>
-                          <dd className="tabular mt-1 text-2xl font-bold">{formatMoney(prices.h1)}</dd>
-                        </div>
-                        <div>
-                          <dt className="eyebrow text-[0.66rem] text-ink-subtle">2 hours from</dt>
-                          <dd className="tabular mt-1 text-2xl font-bold">{formatMoney(prices.h2)}</dd>
-                        </div>
-                      </dl>
-                    ) : null}
-                    <div className="flex items-center gap-5">
-                      <Link href="#pricing" className="text-sm font-semibold text-ink-muted underline-offset-4 transition-colors hover:text-white hover:underline">
-                        Monthly plans
-                      </Link>
-                      <BookLink sport={sport.slug} className={buttonClass({ variant: "light", size: "md" })} aria-label={`Book ${sport.name} now`}>
-                        Book now <ArrowRight aria-hidden className="size-4" />
-                      </BookLink>
+                  <div className="flex flex-1 items-start gap-4 p-5 sm:p-6">
+                    <SportIcon sport={sport.slug} className="mt-0.5 size-9 shrink-0 text-neon" />
+                    <div className="min-w-0 flex-1">
+                      <h3 className="display text-[1.55rem]">{sport.name}</h3>
+                      <p className="mt-1.5 text-sm leading-relaxed text-muted">{summary}</p>
+                      {content?.notice ? (
+                        <p className="mt-3 flex items-start gap-2 text-xs font-semibold text-ink">
+                          <Info aria-hidden className="mt-px size-3.5 shrink-0 text-neon-ink" />
+                          {content.notice}
+                        </p>
+                      ) : null}
+                      {from ? (
+                        <p className="mt-4 text-sm text-muted">
+                          From <span className="tabular text-lg font-extrabold text-ink">{formatMoney(from)}</span> / hour
+                        </p>
+                      ) : null}
                     </div>
+                    <span aria-hidden className="grid size-10 shrink-0 place-items-center self-center rounded-full border-2 border-neon text-neon-ink transition-colors group-hover:bg-neon group-hover:text-ink">
+                      <ArrowRight className="size-4" />
+                    </span>
                   </div>
-                </div>
+                </BookLink>
               </li>
             );
           })}
         </ul>
-        <p className="mt-4 text-xs text-ink-subtle">Court images are illustrative 3D renders.</p>
+        <p className="mt-5 text-center text-xs text-subtle">Court images are illustrative 3D renders.</p>
       </div>
     </section>
   );

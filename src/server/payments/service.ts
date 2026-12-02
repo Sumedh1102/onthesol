@@ -4,6 +4,7 @@ import { db, type Transaction } from "@/server/db";
 import { bookings, courts, payments, sports, type Booking, type Payment } from "@/server/db/schema";
 import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 import { site } from "@/content/site";
+import { bookingDateLabel, bookingKindLabel, bookingSummary, bookingTimeLabel, isMonthlyBooking } from "@/lib/booking/describe";
 import { DomainError, isExclusionViolation } from "@/server/errors";
 import { audit } from "@/server/audit";
 import { sendEmail } from "@/server/email";
@@ -76,7 +77,7 @@ function checkoutParams(booking: Booking & { courtName: string }, orderId: strin
     amount: booking.total,
     currency: "INR",
     name: site.name,
-    description: `${booking.courtName} · ${formatDate(booking.date)} · ${formatTimeRange(booking.startMinute, booking.endMinute)}`,
+    description: bookingSummary(booking.courtName, booking),
     prefill: { name: booking.customerName, email: booking.customerEmail ?? "", contact: booking.customerPhone },
     timeoutSeconds: Math.max(60, remaining),
   };
@@ -500,8 +501,8 @@ async function sendConfirmation(bookingId: string) {
       "",
       `Reference: ${b.code}`,
       `Court: ${row.court} (${row.sport})`,
-      `Date: ${formatDate(b.date, "long")}`,
-      `Time: ${formatTimeRange(b.startMinute, b.endMinute)}`,
+      ...(isMonthlyBooking(b) ? [`Plan: ${bookingKindLabel(b)}`, `Period: ${bookingDateLabel(b)} (${formatDate(b.date, "long")} – ${formatDate(b.endDate, "long")})`] : [`Date: ${bookingDateLabel(b, "long")}`]),
+      `Time: ${bookingTimeLabel(b)}`,
       `Paid: ${formatMoney(b.total)}`,
       "",
       `View your booking: ${site.url}${bookingReceiptPath(b.code)}`,

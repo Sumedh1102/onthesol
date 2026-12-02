@@ -12,7 +12,6 @@ import { cn } from "@/lib/utils";
 import type { PublicCourt } from "@/server/queries/public";
 import { courtImage, courtImageAlt } from "./court-images";
 
-const SPORT_ORDER = ["badminton", "pickleball", "basketball"];
 
 /** Plain-language live availability from the real booking data. */
 function availabilityText(court: PublicCourt, today: string) {
@@ -33,7 +32,7 @@ export function CourtCard({ court, today }: { court: PublicCourt; today: string 
   const availability = availabilityText(court, today);
   const number = court.name.match(/(\d+)$/)?.[1];
   return (
-    <article className="group flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-ink-line bg-ink-3 transition-colors duration-300 hover:border-ink-line-strong">
+    <article className="card card-hover group flex flex-col overflow-hidden">
       <div className="relative aspect-[16/9] overflow-hidden bg-ink">
         <Image
           src={courtImage(court.slug, court.sport.slug)}
@@ -43,39 +42,39 @@ export function CourtCard({ court, today }: { court: PublicCourt; today: string 
           placeholder="blur"
           className="object-cover object-[center_80%] transition-transform duration-700 ease-out group-hover:scale-[1.03]"
         />
-        <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-ink/80 to-transparent" />
-        <span className="eyebrow absolute top-3 left-3 rounded-full bg-ink/85 px-3 py-1.5 text-[0.65rem] text-white">{court.sport.name}</span>
+        <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-ink-2/85 to-transparent" />
+        <span className="eyebrow absolute top-3 left-3 rounded-full bg-white/95 px-3 py-1.5 text-[0.65rem] text-ink shadow-sm">{court.sport.name}</span>
         {number ? (
-          <span aria-hidden className="display absolute right-4 bottom-2 text-[3.4rem] leading-none text-white/90">
+          <span aria-hidden className="display-hero absolute right-4 bottom-3 text-[2.8rem] leading-none text-white/90">
             {number.padStart(2, "0")}
           </span>
         ) : null}
       </div>
 
       <div className="flex flex-1 flex-col p-5 sm:p-6">
-        <h3 className="display text-[1.9rem]">{court.name}</h3>
-        {court.surface ? <p className="mt-1.5 text-sm font-semibold">{court.surface}</p> : null}
-        {court.description ? <p className="mt-2 text-sm leading-relaxed text-ink-muted">{court.description}</p> : null}
+        <h3 className="display text-[1.45rem]">{court.name}</h3>
+        {court.surface ? <p className="mt-1.5 text-sm font-semibold text-neon-ink">{court.surface}</p> : null}
+        {court.description ? <p className="mt-2 text-sm leading-relaxed text-muted">{court.description}</p> : null}
 
         <p className="mt-5 flex items-start gap-2.5 text-sm">
           <span className="sr-only">Availability: </span>
           <LiveDot live={availability.live} className="mt-1.5" />
-          <span className={availability.live ? "text-white" : "text-ink-subtle"}>{availability.text}</span>
+          <span className={availability.live ? "font-medium text-ink" : "text-subtle"}>{availability.text}</span>
         </p>
 
         <div className="mt-auto pt-6">
-          <div className="flex flex-wrap items-end justify-between gap-4 border-t border-ink-line pt-5">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-t border-line pt-5">
             <dl className="flex gap-6 text-sm">
               <div>
-                <dt className="text-xs text-ink-subtle">1 hour</dt>
+                <dt className="text-xs text-subtle">1 hour</dt>
                 <dd className="tabular text-lg font-bold">{formatMoney(court.price1h)}</dd>
               </div>
               <div>
-                <dt className="text-xs text-ink-subtle">2 hours</dt>
+                <dt className="text-xs text-subtle">2 hours</dt>
                 <dd className="tabular text-lg font-bold">{formatMoney(court.price2h)}</dd>
               </div>
             </dl>
-            <Button variant="light" onClick={() => bookCourt(court.slug)} disabled={court.status !== "ACTIVE"} aria-label={`Book ${court.name}`}>
+            <Button variant="dark" onClick={() => bookCourt(court.slug)} disabled={court.status !== "ACTIVE"} aria-label={`Book ${court.name}`}>
               Book this court <ArrowRight aria-hidden className="size-4" />
             </Button>
           </div>
@@ -87,7 +86,8 @@ export function CourtCard({ court, today }: { court: PublicCourt; today: string 
 
 export function CourtListing({ courts, today }: { courts: PublicCourt[]; today: string }) {
   const [filter, setFilter] = useState<string>("all");
-  const sports = SPORT_ORDER.map((slug) => ({ slug, name: courts.find((c) => c.sport.slug === slug)?.sport.name ?? slug, has: courts.some((c) => c.sport.slug === slug) })).filter((s) => s.has);
+  // Sports in the order the courts come from the database (sport order, then court order).
+  const sports = [...new Map(courts.map((c) => [c.sport.slug, { slug: c.sport.slug, name: c.sport.name }])).values()];
   const shown = filter === "all" ? courts : courts.filter((c) => c.sport.slug === filter);
 
   return (
@@ -101,7 +101,7 @@ export function CourtListing({ courts, today }: { courts: PublicCourt[]; today: 
             onClick={() => setFilter(s.slug)}
             className={cn(
               "flex h-10 shrink-0 items-center rounded-full border px-4 text-sm font-semibold transition-colors",
-              filter === s.slug ? "border-white bg-white text-ink" : "border-ink-line text-white hover:border-ink-line-strong",
+              filter === s.slug ? "border-ink bg-ink text-white" : "border-line-strong bg-white text-ink hover:border-ink",
             )}
           >
             {s.name}
@@ -116,7 +116,7 @@ export function CourtListing({ courts, today }: { courts: PublicCourt[]; today: 
           ))}
         </div>
       ) : (
-        <p className="mt-8 rounded-[var(--radius-card)] border border-dashed border-ink-line p-8 text-center text-ink-muted">No courts are open for booking right now.</p>
+        <p className="mt-8 rounded-[var(--radius-card)] border border-dashed border-line-strong p-8 text-center text-muted">No courts are open for booking right now.</p>
       )}
     </div>
   );

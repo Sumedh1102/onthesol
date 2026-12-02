@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from "
 import { db } from "@/server/db";
 import { bookings, courtBlocks, courts, payments, settings as settingsTable, type CourtStatus } from "@/server/db/schema";
 import { describeHours, normalizeBookingHours, type BookingHours } from "@/lib/booking/rules";
-import { formatDate, formatTimeRange } from "@/lib/format";
+import { formatDate, formatPeriod, formatTimeRange } from "@/lib/format";
 import { addDays, diffDays, isValidISODate, rangesOverlap } from "@/lib/time";
 import { audit } from "@/server/audit";
 import { DomainError } from "@/server/errors";
@@ -110,13 +110,14 @@ export async function createBlock(input: BlockInput, actorId: string) {
     const { court } = await lockCourt(tx, input.courtId);
     await expireStaleHolds(tx, { courtId: court.id });
     const active = await tx
-      .select({ code: bookings.code, date: bookings.date, startMinute: bookings.startMinute, endMinute: bookings.endMinute })
+      .select({ code: bookings.code, kind: bookings.kind, date: bookings.date, endDate: bookings.endDate, startMinute: bookings.startMinute, endMinute: bookings.endMinute })
       .from(bookings)
       .where(
         and(
           eq(bookings.courtId, court.id),
-          gte(bookings.date, input.startDate),
-          lte(bookings.date, input.endDate),
+          // Any booking playing on a day of the block: hourly bookings on those dates, and
+          // monthly rentals with a Monday–Saturday inside it.
+          sql`${bookings.days} && datemultirange(daterange(${input.startDate}::date, ${input.endDate}::date, '[]'))`,
           or(
             inArray(bookings.status, ["PAID", "CONFIRMED"]),
             and(inArray(bookings.status, ["PENDING", "PAYMENT_INITIATED"]), or(isNull(bookings.holdExpiresAt), gt(bookings.holdExpiresAt, new Date()))),
@@ -128,7 +129,7 @@ export async function createBlock(input: BlockInput, actorId: string) {
     if (conflicts.length) {
       const list = conflicts
         .slice(0, 3)
-        .map((b) => `${b.code} (${formatDate(b.date, "dayMonth")}, ${formatTimeRange(b.startMinute, b.endMinute)})`)
+        .map((b) => `${b.code} (${b.kind === "MONTHLY" ? `monthly rental, ${formatPeriod(b.date, b.endDate)}` : formatDate(b.date, "dayMonth")}, ${formatTimeRange(b.startMinute, b.endMinute)})`)
         .join(", ");
       throw new DomainError(
         `${court.name} has ${conflicts.length} booking${conflicts.length === 1 ? "" : "s"} in that period: ${list}${conflicts.length > 3 ? ", …" : ""}. Cancel ${conflicts.length === 1 ? "it" : "them"} first.`,
@@ -208,7 +209,7 @@ export async function upcomingBookingCount(courtId: string) {
   const rows = await db
     .select({ id: bookings.id })
     .from(bookings)
-    .where(and(eq(bookings.courtId, courtId), gte(bookings.date, today), lte(bookings.date, addDays(today, 400)), inArray(bookings.status, ["PAID", "CONFIRMED"])));
+    .where(and(eq(bookings.courtId, courtId), gte(bookings.endDate, today), lte(bookings.date, addDays(today, 400)), inArray(bookings.status, ["PAID", "CONFIRMED"])));
   return rows.length;
 }
 
@@ -233,7 +234,7 @@ export async function updateBookingHours(hours: BookingHours, actorId: string) {
     .from(bookings)
     .where(
       and(
-        gte(bookings.date, today),
+        gte(bookings.endDate, today),
         inArray(bookings.status, ["PAID", "CONFIRMED"]),
         or(lt(bookings.startMinute, normalized.openMinute), gt(bookings.endMinute, normalized.closeMinute)),
       ),

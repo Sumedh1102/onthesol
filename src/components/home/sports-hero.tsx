@@ -1,13 +1,11 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowRight, CalendarCheck, CalendarRange, Radio, Trophy } from "lucide-react";
 import { getImageProps } from "next/image";
+import Link from "next/link";
 import heroCourt from "@/assets/images/hero-court.webp";
 import heroCourtPortrait from "@/assets/images/hero-court-portrait.webp";
-import { BookLink } from "@/components/booking/selection-context";
+import { buttonClass } from "@/components/ui/button";
 import { site } from "@/content/site";
-import { SPORTS_CONTENT } from "@/content/sports";
 import { describeHours, type BookingHours } from "@/lib/booking/rules";
-import { formatMoney } from "@/lib/format";
-import { cn } from "@/lib/utils";
 
 /** Art-directed backdrop: the wide hall on desktop, a portrait crop on phones. */
 function Backdrop() {
@@ -22,62 +20,70 @@ function Backdrop() {
   );
 }
 
+/** "Badminton, Pickleball and Basketball" from whatever sports are open. */
+function listSports(names: string[]) {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
 /**
- * First impression: the facility, the headline, and the three sports side by side with equal
- * weight along the bottom — each one books that sport.
+ * First impression: the academy's tagline over the hall, the two main actions, and a strip of
+ * what the booking system really offers (no invented amenities).
  */
-export function SportsHero({ fromPrices, hours }: { fromPrices: Record<string, number>; hours: BookingHours }) {
+export function SportsHero({ sports, hours }: { sports: { slug: string; name: string }[]; hours: BookingHours }) {
+  const features = [
+    { icon: CalendarCheck, title: "Online booking", body: "Book and pay in a few taps" },
+    { icon: Radio, title: "Live availability", body: `Real-time slots · ${describeHours(hours)}` },
+    { icon: Trophy, title: "Multiple sports", body: sports.map((s) => s.name).join(" · ") || "Courts for every game" },
+    { icon: CalendarRange, title: "Hourly or monthly", body: "1–2 hours, or 1 and 3-month rentals" },
+  ];
   return (
-    <section id="top" aria-labelledby="hero-title" className="relative isolate flex min-h-[100svh] flex-col overflow-hidden bg-ink text-white">
-      <div aria-hidden className="absolute inset-0 -z-10">
-        <Backdrop />
-        {/* Legibility: darken behind the type and fade into the next section. */}
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgb(8_8_8/0.94)_0%,rgb(8_8_8/0.78)_38%,rgb(8_8_8/0.3)_72%,rgb(8_8_8/0.45)_100%)] max-md:bg-[linear-gradient(180deg,rgb(8_8_8/0.62)_0%,rgb(8_8_8/0.4)_30%,rgb(8_8_8/0.92)_62%)]" />
-        <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-ink to-transparent" />
-      </div>
+    <section id="top" aria-labelledby="hero-title">
+      <div className="relative isolate overflow-hidden bg-ink text-white">
+        <div aria-hidden className="absolute inset-0 -z-10">
+          <Backdrop />
+          {/* Legibility: deep green behind the type, the court showing through on the right. */}
+          <div className="absolute inset-0 bg-[linear-gradient(90deg,rgb(8_40_30/0.96)_0%,rgb(8_40_30/0.86)_36%,rgb(8_40_30/0.35)_72%,rgb(8_40_30/0.5)_100%)] max-md:bg-[linear-gradient(180deg,rgb(8_40_30/0.7)_0%,rgb(8_40_30/0.55)_35%,rgb(8_40_30/0.95)_75%)]" />
+        </div>
 
-      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col justify-end px-4 pt-28 pb-10 sm:px-6 sm:pb-14 lg:px-8 lg:pb-16">
-        <p className="eyebrow text-neon">Badminton · Pickleball · Basketball</p>
-        <h1 id="hero-title" className="display mt-5 text-[clamp(3.6rem,13vw,10.5rem)] leading-[0.84]">
-          <span className="block">Your game.</span>
-          <span className="block text-neon">Your court.</span>
-        </h1>
-        <p className="mt-6 max-w-xl text-base leading-relaxed text-white/80 sm:text-lg">
-          Rent a badminton, pickleball or basketball court at {site.name}. Check live availability, book one or two hours and pay online — or take a monthly plan.
-        </p>
-
-        <div className="mt-12 grid grid-cols-3 border-t border-white/15 sm:mt-14 sm:grid-cols-4">
-          <ul aria-label="Our sports" className="col-span-3 grid grid-cols-3">
-            {SPORTS_CONTENT.map((sport, i) => {
-              const from = fromPrices[sport.slug];
-              return (
-                <li key={sport.slug} className={cn(i > 0 && "border-l border-white/15")}>
-                  <BookLink
-                    sport={sport.slug}
-                    aria-label={`Book ${sport.name}${from ? ` — from ${formatMoney(from)} an hour` : ""}`}
-                    className={cn("group block pt-4 pr-1 pb-1 sm:pt-6 sm:pr-4", i > 0 && "pl-2.5 sm:pl-6")}
-                  >
-                    <span className="display block text-[clamp(1.05rem,5.2vw,1.5rem)] leading-none transition-colors group-hover:text-neon sm:text-[1.25rem] md:text-[1.55rem] lg:text-[2.1rem] xl:text-[2.6rem]">{sport.name}</span>
-                    <span className="eyebrow mt-2 flex items-center gap-1 text-[0.56rem] tracking-[0.08em] whitespace-nowrap text-ink-muted sm:text-[0.68rem] sm:tracking-[0.18em]">
-                      {from ? `From ${formatMoney(from)}/hr` : "Book now"}
-                      <ArrowUpRight aria-hidden className="size-3.5 shrink-0 max-sm:hidden transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-neon" />
-                    </span>
-                  </BookLink>
-                </li>
-              );
-            })}
-          </ul>
-          <div className="col-span-3 mt-4 border-t border-white/15 pt-4 sm:col-span-1 sm:mt-0 sm:border-t-0 sm:border-l sm:pt-6 sm:pl-6">
-            <p className="flex items-center gap-2.5 text-sm text-ink-muted sm:hidden">
-              <span aria-hidden className="size-2 shrink-0 rounded-full bg-neon" />
-              Live availability · {describeHours(hours)}
-            </p>
-            <p className="max-sm:hidden">
-              <span className="display block text-[1.25rem] leading-none md:text-[1.55rem] lg:text-[2.1rem] xl:text-[2.6rem]">Live</span>
-              <span className="eyebrow mt-2 block text-[0.68rem] text-ink-muted">Availability · {describeHours(hours)}</span>
-            </p>
+        <div className="mx-auto flex min-h-[min(44rem,92svh)] w-full max-w-7xl flex-col justify-center px-4 pt-28 pb-16 sm:px-6 sm:pt-32 sm:pb-20 lg:px-8">
+          <p className="eyebrow flex items-center gap-3 text-white/85">
+            Play <span aria-hidden className="size-1 rounded-full bg-neon" /> Train <span aria-hidden className="size-1 rounded-full bg-neon" /> Compete
+          </p>
+          <h1 id="hero-title" className="display-hero mt-5 text-[clamp(3.2rem,10.5vw,7.5rem)]">
+            <span className="block">Sol to</span>
+            <span className="block text-neon">Success</span>
+          </h1>
+          <p className="mt-6 max-w-xl text-lg leading-relaxed text-white/85 sm:text-xl">
+            {site.name} — your all-in-one destination for {listSports(sports.map((s) => s.name)) || "court sports"}.
+          </p>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-white/65 sm:text-base">Check live availability, book by the hour or the month, and pay securely online.</p>
+          <div className="mt-9 flex flex-wrap gap-3">
+            <Link href="/#book" className={buttonClass({ variant: "primary", size: "lg" })}>
+              Book a Court <ArrowRight aria-hidden className="size-4" />
+            </Link>
+            <Link href="/#courts" className={buttonClass({ variant: "ghostLight", size: "lg" })}>
+              View Courts
+            </Link>
           </div>
         </div>
+      </div>
+
+      {/* What the academy offers, straight under the hero. */}
+      <div className="border-b border-line bg-white">
+        <ul className="mx-auto grid max-w-7xl grid-cols-2 gap-x-4 gap-y-6 px-4 py-7 sm:px-6 lg:grid-cols-4 lg:px-8">
+          {features.map(({ icon: Icon, title, body }) => (
+            <li key={title} className="flex items-start gap-3.5">
+              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-paper text-ink">
+                <Icon aria-hidden className="size-5" strokeWidth={1.8} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-bold text-ink sm:text-[0.95rem]">{title}</span>
+                <span className="mt-0.5 block text-xs leading-snug text-muted sm:text-[0.8rem]">{body}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );

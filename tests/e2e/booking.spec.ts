@@ -7,19 +7,18 @@ const D3 = dayFromToday(3);
 
 test.describe.configure({ mode: "serial" });
 
-test("home page: hero with the three sports, sports, live courts, rate card, no errors or overflow", async ({ page, consoleErrors }) => {
+test("home page: hero, sports, live courts, rate card, no errors or overflow", async ({ page, consoleErrors }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Your game\.\s*Your court\./i);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Sol to\s*Success/i);
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link", { name: "Book a Court", exact: true })).toBeVisible();
-  for (const label of ["Home", "Sports", "Courts", "Court Rentals", "About Us", "Contact"]) await expect(nav.getByRole("link", { name: label, exact: true })).toBeVisible();
+  for (const label of ["Home", "Sports", "Our Courts", "Pricing", "About", "Contact"]) await expect(nav.getByRole("link", { name: label, exact: true })).toBeVisible();
+  await expect(page.locator("#top").getByRole("link", { name: "View Courts" })).toBeVisible();
 
-  // The three sports get equal billing in the hero and the sports section.
-  const heroSports = page.getByRole("list", { name: "Our sports" });
-  for (const sport of ["Badminton", "Pickleball", "Basketball"]) await expect(heroSports.getByRole("link", { name: new RegExp(`Book ${sport}`) })).toBeVisible();
+  // Sports come from the database: one card each, no fixed count in the copy.
+  await expect(page.locator("#sports")).toContainText("Multiple Sports. One Destination.");
+  await expect(page.locator("main")).not.toContainText(/Three sports/i);
   await expect(page.locator("#sports > div > ul > li")).toHaveCount(3);
-  await expect(page.locator("#sport-badminton")).toContainText("Court 1 – Green Mat (5 mm)");
-  await expect(page.locator("#sport-badminton")).toContainText("Court 2 – Wooden Finish (2.5 mm)");
   await expect(page.locator("#sport-pickleball")).toContainText("Paddle included. Ball needs to be purchased separately.");
 
   const cards = page.locator("#courts article");
@@ -57,7 +56,7 @@ test("home page: hero with the three sports, sports, live courts, rate card, no 
 test("book buttons pre-select the sport or court; no peak surcharge; badminton bookable 5–7 PM", async ({ page, request }) => {
   await page.goto("/");
   const book = page.locator("#book");
-  await page.locator("#sport-basketball").getByRole("link", { name: "Book Basketball now" }).click();
+  await page.locator("#sport-basketball").getByRole("link", { name: /^Book Basketball/ }).click();
   await expect(book.getByRole("group", { name: "Sport" }).getByRole("button", { name: /Basketball/ })).toHaveAttribute("aria-pressed", "true");
   await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Basketball Court 1/ })).toHaveAttribute("aria-pressed", "true");
   await expect(page).toHaveURL(/\?sport=basketball#book$/);
@@ -254,5 +253,37 @@ test("no Razorpay secret reaches the browser", async ({ page }) => {
   for (const secret of [E2E.keySecret, E2E.webhookSecret, "e2e-auth-secret"]) {
     expect(html).not.toContain(secret);
     expect(bundle).not.toContain(secret);
+  }
+});
+
+test("monthly booking: plan prices, the 3-day opening rule on the page and in the API", async ({ page, request }) => {
+  // Which month is bookable depends on today's date (Asia/Kolkata): the rule is checked either way.
+  const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  const [y, m] = today.split("-").map(Number) as [number, number];
+  const next = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+  const opensOn = new Date(Date.UTC(y, m, 1) - 3 * 86_400_000).toISOString().slice(0, 10);
+  const open = today >= opensOn;
+
+  await page.goto("/?type=monthly&court=badminton-court-1#book");
+  const book = page.locator("#book");
+  await expect(book.getByRole("group", { name: "Booking type" }).getByRole("button", { name: /Monthly booking/ })).toHaveAttribute("aria-pressed", "true");
+  const plans = book.getByRole("group", { name: "Monthly plan" });
+  await expect(plans.getByRole("button", { name: /1 Month/ })).toContainText("₹7,000");
+  await expect(plans.getByRole("button", { name: /3 Months/ })).toContainText("₹19,500");
+  await expect(plans.getByRole("button", { name: /3 Months/ })).toContainText("Save ₹1,500");
+  if (open) await expect(book.getByRole("button", { name: /^7:00 AM to 8:00 AM, ₹7,000, available/ })).toBeEnabled();
+  else await expect(book).toContainText("isn't open for booking yet");
+
+  // The API applies the same rule, and never takes a price from the browser.
+  const courts = await (await request.get("/api/availability/monthly?months=1&court=badminton-court-1")).json();
+  const res = await request.post("/api/bookings", {
+    data: { type: "monthly", courtId: courts.courts[0].courtId, startDate: next, months: 1, startMinute: 420, name: "Month Player", email: "m@example.com", phone: "9876543210", total: 100 },
+  });
+  if (open) {
+    expect(res.status()).toBe(201);
+    expect((await res.json()).amount).toBe(700_000);
+  } else {
+    expect(res.status()).toBe(422);
+    expect((await res.json()).error).toMatch(/opens on/);
   }
 });

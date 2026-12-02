@@ -249,7 +249,7 @@ describe("booking rules enforced by the backend", () => {
     const insert = (startMinute: number, endMinute: number) =>
       db
         .insert(bookings)
-        .values({ code: `SP-TRG${String(++n).padStart(3, "0")}`, sportId: court!.sportId, courtId: id, customerName: "x", customerPhone: "x", date: DAY, startMinute, endMinute, subtotal: 0, total: 0, status: "CONFIRMED" })
+        .values({ code: `SP-TRG${String(++n).padStart(3, "0")}`, sportId: court!.sportId, courtId: id, customerName: "x", customerPhone: "x", date: DAY, endDate: DAY, startMinute, endMinute, subtotal: 0, total: 0, status: "CONFIRMED" })
         .then(
           () => null,
           (e: unknown) => String((e as Error)?.cause ?? e),

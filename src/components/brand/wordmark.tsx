@@ -14,7 +14,7 @@ export function Mark({ className, size = 40, eager = false }: { className?: stri
 
 /**
  * Logo lockup: the emblem with "ON THE SOL" over a small, tracked "SPORTS ACADEMY" — the
- * typographic treatment of the academy's rate card, in white with a neon second line.
+ * typographic treatment of the academy's rate card, in white (or green) with an orange second line.
  */
 export function Wordmark({ className, tone = "light", size = "md", eager = false }: { className?: string; tone?: "light" | "dark"; size?: "sm" | "md" | "lg"; eager?: boolean }) {
   const mark = size === "lg" ? 52 : size === "sm" ? 34 : 40;

@@ -34,8 +34,8 @@ export function TimeSlotGrid({ slots, selected, onSelect, disabled }: { slots: S
         return (
           <fieldset key={period.label}>
             <legend className="mb-3 flex items-baseline gap-2">
-              <span className="eyebrow text-ink-muted">{period.label}</span>
-              <span className="text-xs text-ink-subtle">
+              <span className="eyebrow text-muted">{period.label}</span>
+              <span className="text-xs text-subtle">
                 {free} of {list.length} free
               </span>
             </legend>
@@ -53,20 +53,20 @@ export function TimeSlotGrid({ slots, selected, onSelect, disabled }: { slots: S
                     aria-label={`${formatMinutes(slot.startMinute)} to ${formatMinutes(slot.endMinute)}, ${available ? `${formatMoney(slot.price)}, available` : reason}`}
                     onClick={() => onSelect(slot.startMinute)}
                     className={cn(
-                      "relative flex min-h-[4.25rem] flex-col justify-center rounded-[var(--radius-control)] border px-3.5 py-2.5 text-left transition-[background-color,border-color,color] duration-150",
-                      available && !isSelected && "border-ink-line-strong bg-ink-3 text-white hover:border-neon",
-                      isSelected && "border-neon bg-neon text-ink",
-                      !available && "cursor-not-allowed border-ink-line bg-transparent text-ink-subtle",
+                      "relative flex min-h-[4.25rem] flex-col justify-center rounded-[var(--radius-control)] border px-3.5 py-2.5 text-left transition-[background-color,border-color,color,transform,box-shadow] duration-150",
+                      available && !isSelected && "border-line-strong bg-white text-ink hover:-translate-y-px hover:border-sun hover:shadow-[var(--shadow-card)]",
+                      isSelected && "border-sun bg-sun text-white shadow-[0_8px_20px_-10px_rgb(226_104_12/0.8)]",
+                      !available && "cursor-not-allowed border-line bg-paper/60 text-subtle",
                       slot.state === "HELD" && "border-dashed",
                       (slot.state === "BLOCKED" || slot.state === "MAINTENANCE") && "hatched border-dashed",
                     )}
                   >
                     {isSelected ? <Check aria-hidden className="absolute top-2.5 right-2.5 size-4" strokeWidth={3} /> : null}
                     <span className={cn("tabular text-[1rem] font-semibold", !available && "line-through decoration-1")}>{formatMinutes(slot.startMinute)}</span>
-                    <span className={cn("mt-0.5 truncate text-xs", isSelected ? "text-ink/75" : available ? "text-ink-muted" : "")}>
+                    <span className={cn("mt-0.5 truncate text-xs", isSelected ? "text-white/85" : available ? "text-muted" : "")}>
                       {available ? (
                         <>
-                          until {formatMinutes(slot.endMinute)} · <span className={cn("font-semibold", isSelected ? "text-ink" : "text-white")}>{formatMoney(slot.price)}</span>
+                          until {formatMinutes(slot.endMinute)} · <span className={cn("font-semibold", isSelected ? "text-white" : "text-ink")}>{formatMoney(slot.price)}</span>
                         </>
                       ) : (
                         reason
@@ -93,14 +93,14 @@ export function SlotLegend({ holdMinutes }: { holdMinutes: number }) {
   );
   return (
     <div className="space-y-2">
-      <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-ink-muted">
-        {item("border-ink-line-strong bg-ink-3", "Available")}
-        {item("border-neon bg-neon", "Selected")}
-        {item("border-dashed border-ink-line-strong", "On hold")}
-        {item("border-ink-line", "Booked / started")}
-        {item("hatched border-dashed border-ink-line-strong", "Closed")}
+      <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted">
+        {item("border-line-strong bg-white", "Available")}
+        {item("border-sun bg-sun", "Selected")}
+        {item("border-dashed border-line-strong bg-paper/60", "On hold")}
+        {item("border-line bg-paper/60", "Booked / started")}
+        {item("hatched border-dashed border-line-strong", "Closed")}
       </ul>
-      <p className="text-xs text-ink-subtle">A slot on hold is being paid for by someone else. It frees up if they don&apos;t finish within {holdMinutes} minutes.</p>
+      <p className="text-xs text-subtle">A slot on hold is being paid for by someone else. It frees up if they don&apos;t finish within {holdMinutes} minutes.</p>
     </div>
   );
 }

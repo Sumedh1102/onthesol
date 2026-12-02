@@ -1,53 +1,68 @@
 "use client";
 
-import { ArrowRight, Info, Lock, RefreshCw } from "lucide-react";
+import { ArrowRight, CalendarClock, CalendarRange, Clock, Info, Lock, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/ui/field";
 import { Button, Spinner } from "@/components/ui/button";
 import { PICKLEBALL_NOTICE } from "@/content/sports";
 import { priceForDuration, twoHourSaving, type AvailabilityResult } from "@/lib/booking/engine";
+import { MONTHLY_OPENS_DAYS_BEFORE, MONTHLY_PLANS, monthlyPlanPrice, type MonthlyPlanMonths } from "@/lib/booking/monthly";
 import { describeHours, DURATIONS, type BookingHours, type Duration } from "@/lib/booking/rules";
-import { formatDate, formatDuration, formatMinutes, formatMoney } from "@/lib/format";
-import { addDays } from "@/lib/time";
+import { formatDate, formatDuration, formatMinutes, formatMoney, formatMonth, formatPeriod, formatTimeRange } from "@/lib/format";
+import { addDays, diffDays } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { PublicCourt } from "@/server/queries/public";
+import type { MonthlyAvailability } from "@/server/services/bookings";
 import { api, ApiError } from "./api";
 import { CheckoutDialog, type CheckoutSelection } from "./checkout-dialog";
 import { DateSelector } from "./date-selector";
-import { useBookingSelection } from "./selection-context";
+import { useBookingSelection, type BookingType } from "./selection-context";
 import { SportIcon } from "./sport-icon";
 import { SlotLegend, TimeSlotGrid } from "./time-slot-grid";
 
-const SPORT_ORDER = ["badminton", "pickleball", "basketball"];
-
 function StepBlock({ n, title, hint, children }: { n: number; title: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <section id={`booking-step-${n}`} aria-labelledby={`step-${n}`} className="scroll-mt-28 border-t border-ink-line pt-7 first:border-t-0 first:pt-0">
-      <div className="mb-4 flex items-baseline gap-3">
-        <span aria-hidden className="display tabular text-[1.35rem] text-neon">
-          {String(n).padStart(2, "0")}
+    <section id={`booking-step-${n}`} aria-labelledby={`step-${n}`} className="scroll-mt-28 border-t border-line pt-7 first:border-t-0 first:pt-0">
+      <div className="mb-4 flex items-center gap-3">
+        <span aria-hidden className="tabular grid size-8 shrink-0 place-items-center rounded-full bg-ink text-sm font-bold text-white">
+          {n}
         </span>
-        <h3 id={`step-${n}`} className="display text-[1.6rem] sm:text-[1.85rem]">
+        <h3 id={`step-${n}`} className="display text-[1.3rem] sm:text-[1.45rem]">
           <span className="sr-only">Step {n}: </span>
           {title}
         </h3>
       </div>
-      {hint ? <div className="-mt-2 mb-4 text-sm text-ink-muted">{hint}</div> : null}
+      {hint ? <div className="-mt-1 mb-4 text-sm text-muted">{hint}</div> : null}
       {children}
     </section>
   );
 }
 
-/** Free slots on a court for the chosen date and duration, with a status dot. */
-function Availability({ court, count, loading, date, today }: { court: PublicCourt; count: number | undefined; loading: boolean; date: string; today: string }) {
+/** Option card classes: white, or orange-tinted with an orange ring when selected. */
+const option = (active: boolean) =>
+  cn(
+    "rounded-[var(--radius-card)] border text-left transition-[background-color,border-color,box-shadow,transform] duration-200 disabled:cursor-not-allowed disabled:opacity-50",
+    active ? "border-sun bg-sun-soft shadow-[0_0_0_1px_var(--color-sun)]" : "border-line bg-white hover:-translate-y-px hover:border-ink/30 hover:shadow-[var(--shadow-card)]",
+  );
+
+function Radio({ active }: { active: boolean }) {
+  return (
+    <span aria-hidden className={cn("grid size-5 shrink-0 place-items-center rounded-full border-2", active ? "border-sun" : "border-line-strong")}>
+      {active ? <span className="size-2 rounded-full bg-sun" /> : null}
+    </span>
+  );
+}
+
+/** Free slots on a court, with a status dot. */
+function Availability({ court, count, loading, where }: { court: PublicCourt; count: number | undefined; loading: boolean; where: string }) {
   const [dot, text] =
     court.status === "MAINTENANCE"
-      ? ["bg-ink-line-strong", "Closed for maintenance"]
+      ? ["bg-line-strong", "Closed for maintenance"]
       : count === undefined
-        ? ["bg-ink-line-strong", loading ? "Checking availability…" : "—"]
+        ? ["bg-line-strong", loading ? "Checking availability…" : "—"]
         : count === 0
-          ? ["bg-danger", `Fully booked ${date === today ? "today" : `on ${formatDate(date, "weekday")}`}`]
-          : [count <= 3 ? "bg-warning" : "bg-neon", `${count} ${count === 1 ? "slot" : "slots"} free ${date === today ? "today" : `on ${formatDate(date, "weekday")}`}`];
+          ? ["bg-danger", `Fully booked ${where}`]
+          : [count <= 3 ? "bg-warning" : "bg-success", `${count} ${count === 1 ? "slot" : "slots"} free ${where}`];
   return (
     <span className="inline-flex items-center gap-1.5">
       <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", dot)} />
@@ -65,6 +80,7 @@ export function BookingWizard({
   paymentsEnabled,
   initialCourtSlug,
   initialSportSlug,
+  initialType = "hourly",
 }: {
   courts: PublicCourt[];
   today: string;
@@ -74,25 +90,35 @@ export function BookingWizard({
   paymentsEnabled: boolean;
   initialCourtSlug: string | null;
   initialSportSlug: string | null;
+  initialType?: BookingType;
 }) {
   const bookable = useMemo(() => courts.filter((c) => c.status !== "INACTIVE"), [courts]);
-  const sports = SPORT_ORDER.map((slug) => {
-    const list = bookable.filter((c) => c.sport.slug === slug);
-    return list.length ? { slug, name: list[0]!.sport.name, courts: list, from: Math.min(...list.map((c) => c.price1h)) } : null;
-  }).filter((s): s is NonNullable<typeof s> => !!s);
+  // Sports in database order, from the courts that can be booked (no fixed list).
+  const sports = useMemo(() => {
+    const map = new Map<string, { slug: string; name: string; courts: PublicCourt[] }>();
+    for (const c of bookable) {
+      const entry = map.get(c.sport.slug) ?? { slug: c.sport.slug, name: c.sport.name, courts: [] };
+      entry.courts.push(c);
+      map.set(c.sport.slug, entry);
+    }
+    return [...map.values()].map((s) => ({ ...s, from: Math.min(...s.courts.map((c) => c.price1h)) }));
+  }, [bookable]);
 
   const firstCourtOf = useCallback(
     (sportSlug: string) => bookable.find((c) => c.sport.slug === sportSlug && c.status === "ACTIVE") ?? bookable.find((c) => c.sport.slug === sportSlug) ?? null,
     [bookable],
   );
   const initial = bookable.find((c) => c.slug === initialCourtSlug) ?? (initialSportSlug ? firstCourtOf(initialSportSlug) : null);
+  const [type, setType] = useState<BookingType>(initialType);
   const [sport, setSport] = useState<string | null>(initial?.sport.slug ?? null);
   const [courtId, setCourtId] = useState<string | null>(initial?.id ?? null);
   // Late in the evening every slot today has started: open on tomorrow instead.
   const [date, setDate] = useState(() => (courts.some((c) => c.remainingToday > 0) || lastDate <= today ? today : addDays(today, 1)));
   const [duration, setDuration] = useState<Duration>(60);
+  const [months, setMonths] = useState<MonthlyPlanMonths>(1);
   const [start, setStart] = useState<number | null>(null);
   const [data, setData] = useState<AvailabilityResult | null>(null);
+  const [monthly, setMonthly] = useState<MonthlyAvailability | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -102,28 +128,40 @@ export function BookingWizard({
 
   const sportCourts = useMemo(() => bookable.filter((c) => c.sport.slug === sport), [bookable, sport]);
   const court = bookable.find((c) => c.id === courtId) ?? null;
+  const isMonthly = type === "monthly";
 
-  // A sport row, price row or court card elsewhere on the page asked to book something.
+  const resetSlot = () => {
+    setStart(null);
+    setNotice(null);
+  };
+
+  // A sport card, price row, court card or "Book monthly" link elsewhere on the page.
   const { request } = useBookingSelection();
   useEffect(() => {
     if (!request) return;
+    if (request.kind === "type") {
+      setType(request.slug === "monthly" ? "monthly" : "hourly");
+      resetSlot();
+      return;
+    }
     const c = request.kind === "court" ? bookable.find((x) => x.slug === request.slug) : firstCourtOf(request.slug);
     if (!c) return;
     setSport(c.sport.slug);
     setCourtId(c.id);
-    setStart(null);
-    setNotice(null);
+    resetSlot();
   }, [request?.nonce]); // only when a new request arrives
 
-  // Live availability for every court of the chosen sport (one request feeds steps 2 and 5).
+  // Live availability for every court of the chosen sport: one request feeds the court list and the slot grid.
   useEffect(() => {
     if (!sport) return;
     const ctrl = new AbortController();
     setLoading(true);
     setLoadError(null);
-    api<AvailabilityResult>(`/api/availability?date=${date}&duration=${duration}&sport=${sport}`, { signal: ctrl.signal })
+    const url = isMonthly ? `/api/availability/monthly?months=${months}&sport=${sport}` : `/api/availability?date=${date}&duration=${duration}&sport=${sport}`;
+    api<AvailabilityResult | MonthlyAvailability>(url, { signal: ctrl.signal })
       .then((res) => {
-        setData(res);
+        if (isMonthly) setMonthly(res as MonthlyAvailability);
+        else setData(res as AvailabilityResult);
         setLoading(false);
       })
       .catch((err) => {
@@ -132,7 +170,7 @@ export function BookingWizard({
         setLoading(false);
       });
     return () => ctrl.abort();
-  }, [sport, date, duration, reloadKey]);
+  }, [sport, date, duration, months, isMonthly, reloadKey]);
 
   // Keep availability fresh while the visitor is choosing (paused in the background / during checkout).
   useEffect(() => {
@@ -143,8 +181,10 @@ export function BookingWizard({
     return () => clearInterval(t);
   }, [sport, checkoutOpen]);
 
-  const fresh = data && data.date === date && data.duration === duration ? data : null;
-  const courtAvail = fresh?.courts.find((c) => c.courtId === courtId);
+  const freshHourly = !isMonthly && data && data.date === date && data.duration === duration ? data : null;
+  const freshMonthly = isMonthly && monthly && monthly.months === months ? monthly : null;
+  const period = freshMonthly?.period ?? null;
+  const courtAvail = isMonthly ? freshMonthly?.courts.find((c) => c.courtId === courtId) : freshHourly?.courts.find((c) => c.courtId === courtId);
   const slots = courtAvail?.slots ?? [];
   const selectedSlot = slots.find((s) => s.startMinute === start && s.state === "AVAILABLE") ?? null;
 
@@ -161,66 +201,111 @@ export function BookingWizard({
   const chooseSport = (slug: string) => {
     setSport(slug);
     setCourtId(firstCourtOf(slug)?.id ?? null);
-    setStart(null);
-    setNotice(null);
+    resetSlot();
   };
 
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
   const noneLeftToday = date === today && slots.length > 0 && slots.every((s) => s.state !== "AVAILABLE") && slots.some((s) => s.state === "PAST");
+  const monthlyPrice = court ? monthlyPlanPrice(court.monthly, months) : null;
 
   const selection: CheckoutSelection | null =
     court && selectedSlot
       ? {
+          type,
           courtId: court.id,
           courtName: court.name,
           courtSurface: court.surface,
           sportName: court.sport.name,
           sportSlug: court.sport.slug,
-          date,
+          date: isMonthly ? period!.startDate : date,
+          endDate: isMonthly ? period!.endDate : date,
+          months: isMonthly ? months : null,
+          playingDays: isMonthly ? period!.playingDays : null,
           startMinute: selectedSlot.startMinute,
-          duration,
+          duration: isMonthly ? 60 : duration,
           price: selectedSlot.price,
         }
       : null;
 
   const summaryRows: [string, string | null][] = [
+    ["Booking", isMonthly ? "Monthly rental" : "Hourly"],
     ["Sport", court?.sport.name ?? (sport ? (sports.find((s) => s.slug === sport)?.name ?? null) : null)],
     ["Court", court?.name ?? null],
     ...(court?.surface ? ([["Surface", court.surface]] as [string, string][]) : []),
-    ["Date", formatDate(date, "long")],
-    ["Time", selectedSlot ? `${formatMinutes(selectedSlot.startMinute)} – ${formatMinutes(selectedSlot.endMinute)}` : null],
-    ["Duration", formatDuration(duration)],
+    ...((isMonthly
+      ? [
+          ["Plan", `${months} ${months === 1 ? "month" : "months"}`],
+          ["Period", period ? formatPeriod(period.startDate, period.endDate) : null],
+          ["Daily slot", selectedSlot ? `${formatTimeRange(selectedSlot.startMinute, selectedSlot.endMinute)}, Mon–Sat` : null],
+          ["Playing days", period ? `${period.playingDays} days` : null],
+        ]
+      : [
+          ["Date", formatDate(date, "long")],
+          ["Time", selectedSlot ? `${formatMinutes(selectedSlot.startMinute)} – ${formatMinutes(selectedSlot.endMinute)}` : null],
+          ["Duration", formatDuration(duration)],
+        ]) as [string, string | null][]),
   ];
 
   const canContinue = paymentsEnabled && !!selection;
+  const where = isMonthly ? (period ? `for ${formatPeriod(period.startDate, period.endDate)}` : "") : date === today ? "today" : `on ${formatDate(date, "weekday")}`;
+  const daysToOpen = period && !period.isOpen ? Math.max(0, diffDays(today, period.opensOn)) : 0;
+  const unitPrice = court ? (isMonthly ? monthlyPrice : priceForDuration(court, duration)) : null;
 
   return (
-    <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-12", selection && "pb-24 lg:pb-0")}>
-      <div className="min-w-0">
+    <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-10", selection && "pb-24 lg:pb-0")}>
+      <div className="card min-w-0 p-5 sm:p-8">
         <p className="sr-only" aria-live="polite">
           {loading ? "Loading availability" : (notice ?? "")}
         </p>
 
-        <div className="space-y-9">
-          <StepBlock n={1} title="Select a sport">
-            <div role="group" aria-label="Sport" className="grid gap-2 sm:grid-cols-3 sm:gap-3">
+        <div className="space-y-8">
+          <StepBlock n={1} title="Choose how you want to book">
+            <div role="group" aria-label="Booking type" className="grid gap-3 sm:grid-cols-2">
+              {(
+                [
+                  { key: "hourly", icon: Clock, title: "Hourly booking", body: "1 or 2 hours on any day, up to a month ahead.", tag: "Play once" },
+                  { key: "monthly", icon: CalendarRange, title: "Monthly booking", body: "Your slot every Monday–Saturday for 1 or 3 months.", tag: "Play regularly" },
+                ] as const
+              ).map(({ key, icon: Icon, title, body, tag }) => {
+                const active = type === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setType(key);
+                      resetSlot();
+                    }}
+                    className={cn(option(active), "flex items-start gap-4 p-4 sm:p-5")}
+                  >
+                    <span className={cn("grid size-11 shrink-0 place-items-center rounded-xl", active ? "bg-sun text-white" : "bg-paper text-ink")}>
+                      <Icon aria-hidden className="size-5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="text-base font-bold">{title}</span>
+                        <Radio active={active} />
+                      </span>
+                      <span className="mt-1 block text-sm leading-snug text-muted">{body}</span>
+                      <span className={cn("mt-2 inline-block rounded-full px-2 py-0.5 text-[0.68rem] font-bold tracking-wide uppercase", active ? "bg-white text-neon-ink" : "bg-paper text-subtle")}>{tag}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </StepBlock>
+
+          <StepBlock n={2} title="Select a sport">
+            <div role="group" aria-label="Sport" className={cn("grid gap-2 sm:gap-3", sports.length >= 3 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
               {sports.map((s) => {
                 const active = sport === s.slug;
                 return (
-                  <button
-                    key={s.slug}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => chooseSport(s.slug)}
-                    className={cn(
-                      "flex items-center gap-3.5 rounded-[var(--radius-card)] border p-3.5 text-left transition-[background-color,border-color,color] duration-200 sm:flex-col sm:items-start sm:gap-3 sm:p-5",
-                      active ? "border-white bg-white text-ink" : "border-ink-line bg-ink-3 text-white hover:border-ink-line-strong",
-                    )}
-                  >
-                    <SportIcon sport={s.slug} className={cn("size-8 shrink-0 sm:size-9", active ? "text-ink" : "text-neon")} />
+                  <button key={s.slug} type="button" aria-pressed={active} onClick={() => chooseSport(s.slug)} className={cn(option(active), "flex items-center gap-3.5 p-3.5 sm:flex-col sm:items-start sm:gap-3 sm:p-5")}>
+                    <SportIcon sport={s.slug} className={cn("size-8 shrink-0 sm:size-9", active ? "text-neon-ink" : "text-ink")} />
                     <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2 sm:block">
-                      <span className="display block text-[1.35rem] leading-none sm:text-[1.55rem]">{s.name}</span>
-                      <span className={cn("block text-xs sm:mt-1.5", active ? "text-ink/65" : "text-ink-muted")}>From {formatMoney(s.from)}/hr</span>
+                      <span className="display block text-[1.15rem] leading-none sm:text-[1.25rem]">{s.name}</span>
+                      <span className="block text-xs text-muted sm:mt-1.5">From {formatMoney(s.from)}/hr</span>
                     </span>
                   </button>
                 );
@@ -230,12 +315,12 @@ export function BookingWizard({
 
           {sport ? (
             <StepBlock
-              n={2}
+              n={3}
               title="Select a court"
               hint={
                 sport === "pickleball" ? (
-                  <span className="flex items-start gap-2 font-medium text-white">
-                    <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-neon" />
+                  <span className="flex items-start gap-2 font-medium text-ink">
+                    <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-neon-ink" />
                     {PICKLEBALL_NOTICE}
                   </span>
                 ) : null
@@ -244,7 +329,8 @@ export function BookingWizard({
               <div role="group" aria-label="Court" className="grid gap-2 sm:grid-cols-2 sm:gap-3">
                 {sportCourts.map((c) => {
                   const active = c.id === courtId;
-                  const count = fresh?.courts.find((x) => x.courtId === c.id)?.availableCount;
+                  const count = isMonthly ? (period?.isOpen ? freshMonthly?.courts.find((x) => x.courtId === c.id)?.availableCount : undefined) : freshHourly?.courts.find((x) => x.courtId === c.id)?.availableCount;
+                  const planPrice = monthlyPlanPrice(c.monthly, months);
                   return (
                     <button
                       key={c.id}
@@ -253,27 +339,25 @@ export function BookingWizard({
                       disabled={c.status !== "ACTIVE"}
                       onClick={() => {
                         setCourtId(c.id);
-                        setStart(null);
-                        setNotice(null);
+                        resetSlot();
                       }}
-                      className={cn(
-                        "flex items-center justify-between gap-3 rounded-[var(--radius-card)] border px-4 py-3.5 text-left transition-[background-color,border-color] duration-200 disabled:opacity-50",
-                        active ? "border-white bg-ink-4" : "border-ink-line bg-ink-3 hover:border-ink-line-strong",
-                      )}
+                      className={cn(option(active), "flex items-center justify-between gap-3 px-4 py-3.5")}
                     >
                       <span className="min-w-0">
                         <span className="block font-semibold">{c.name}</span>
-                        {c.surface ? <span className="mt-0.5 block text-sm text-white/85">{c.surface}</span> : null}
-                        <span className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted">
-                          <Availability court={c} count={count} loading={loading} date={date} today={today} />
-                          <span className="tabular">
-                            {formatMoney(c.price1h)}/1 h · {formatMoney(c.price2h)}/2 h
+                        {c.surface ? <span className="mt-0.5 block text-sm text-muted">{c.surface}</span> : null}
+                        <span className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
+                          {isMonthly && period && !period.isOpen ? null : <Availability court={c} count={count} loading={loading} where={where} />}
+                          <span className="tabular font-medium text-ink">
+                            {isMonthly
+                              ? planPrice !== null
+                                ? `${formatMoney(planPrice)} / ${months} ${months === 1 ? "month" : "months"}`
+                                : `No ${months}-month plan`
+                              : `${formatMoney(c.price1h)}/1 h · ${formatMoney(c.price2h)}/2 h`}
                           </span>
                         </span>
                       </span>
-                      <span aria-hidden className={cn("grid size-5 shrink-0 place-items-center rounded-full border-2", active ? "border-neon" : "border-ink-line-strong")}>
-                        {active ? <span className="size-2 rounded-full bg-neon" /> : null}
-                      </span>
+                      <Radio active={active} />
                     </button>
                   );
                 })}
@@ -281,23 +365,22 @@ export function BookingWizard({
             </StepBlock>
           ) : null}
 
-          {court ? (
+          {court && !isMonthly ? (
             <>
-              <StepBlock n={3} title="Select a date">
+              <StepBlock n={4} title="Select a date">
                 <DateSelector
                   value={date}
                   today={today}
                   lastDate={lastDate}
                   onChange={(d) => {
                     setDate(d);
-                    setStart(null);
-                    setNotice(null);
+                    resetSlot();
                   }}
                 />
               </StepBlock>
 
-              <StepBlock n={4} title="Select duration" hint="A two-hour booking needs both consecutive hours free.">
-                <div role="group" aria-label="Duration" className="inline-grid grid-cols-2 gap-1 rounded-[var(--radius-card)] border border-ink-line-strong bg-ink-3 p-1">
+              <StepBlock n={5} title="Select duration" hint="A two-hour booking reserves two consecutive hours: the next booking can start when yours ends.">
+                <div role="group" aria-label="Duration" className="grid grid-cols-2 gap-2 sm:inline-grid sm:gap-3">
                   {DURATIONS.map((d) => {
                     const active = duration === d;
                     const saving = d === 120 ? twoHourSaving(court) : 0;
@@ -308,18 +391,48 @@ export function BookingWizard({
                         aria-pressed={active}
                         onClick={() => {
                           setDuration(d);
-                          setStart(null);
-                          setNotice(null);
+                          resetSlot();
                         }}
-                        className={cn(
-                          "flex min-w-[8.5rem] flex-col items-start rounded-[0.5rem] px-4 py-2.5 text-left transition-colors sm:min-w-[10rem]",
-                          active ? "bg-white text-ink" : "text-white hover:bg-white/6",
-                        )}
+                        className={cn(option(active), "flex min-w-[9rem] flex-col items-start px-4 py-3 sm:min-w-[11rem]")}
                       >
                         <span className="text-sm font-semibold">{formatDuration(d)}</span>
-                        <span className="mt-0.5 flex items-center gap-2">
-                          <span className="tabular text-lg font-bold">{formatMoney(priceForDuration(court, d))}</span>
-                          {saving > 0 ? <span className="rounded-full bg-neon px-1.5 py-px text-[0.64rem] font-bold text-ink">Save {formatMoney(saving)}</span> : null}
+                        <span className="mt-0.5 flex flex-wrap items-center gap-2">
+                          <span className="tabular text-lg font-extrabold">{formatMoney(priceForDuration(court, d))}</span>
+                          {saving > 0 ? <span className="rounded-full bg-sun px-1.5 py-px text-[0.64rem] font-bold text-white">Save {formatMoney(saving)}</span> : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </StepBlock>
+            </>
+          ) : null}
+
+          {court && isMonthly ? (
+            <>
+              <StepBlock n={4} title="Choose a monthly plan" hint="Prices are the court's rate card. The same price applies at every time of day.">
+                <div role="group" aria-label="Monthly plan" className="grid grid-cols-2 gap-2 sm:inline-grid sm:gap-3">
+                  {MONTHLY_PLANS.map((p) => {
+                    const active = months === p.months;
+                    const price = monthlyPlanPrice(court.monthly, p.months);
+                    const base = monthlyPlanPrice(court.monthly, 1);
+                    const saving = price !== null && base !== null && p.months > 1 ? base * p.months - price : 0;
+                    return (
+                      <button
+                        key={p.months}
+                        type="button"
+                        aria-pressed={active}
+                        disabled={price === null}
+                        onClick={() => {
+                          setMonths(p.months);
+                          resetSlot();
+                        }}
+                        className={cn(option(active), "flex min-w-[9rem] flex-col items-start px-4 py-3 sm:min-w-[11rem]")}
+                      >
+                        <span className="text-sm font-semibold">{p.label}</span>
+                        <span className="mt-0.5 flex flex-wrap items-center gap-2">
+                          <span className="tabular text-lg font-extrabold">{price !== null ? formatMoney(price) : "Not offered"}</span>
+                          {saving > 0 ? <span className="rounded-full bg-sun px-1.5 py-px text-[0.64rem] font-bold text-white">Save {formatMoney(saving)}</span> : null}
                         </span>
                       </button>
                     );
@@ -327,103 +440,156 @@ export function BookingWizard({
                 </div>
               </StepBlock>
 
-              <StepBlock n={5} title="Choose a time" hint={`Courts can be booked online from ${describeHours(hours)}, every day. Bookings start on the hour.`}>
-                <div ref={slotsRef} className="space-y-5">
-                  <SlotLegend holdMinutes={holdMinutes} />
-                  {notice ? <Alert tone="warning">{notice}</Alert> : null}
-                  {loadError ? (
-                    <Alert tone="danger" title="Availability couldn't be loaded">
-                      <span className="flex flex-wrap items-center gap-3">
-                        {loadError}
-                        <Button size="sm" variant="ghostLight" onClick={refresh}>
-                          <RefreshCw className="size-3.5" /> Try again
-                        </Button>
-                      </span>
-                    </Alert>
-                  ) : !courtAvail ? (
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4" aria-hidden>
-                      {Array.from({ length: 8 }, (_, i) => (
-                        <div key={i} className="h-[4.25rem] animate-pulse rounded-[var(--radius-control)] bg-ink-3" />
-                      ))}
+              <StepBlock n={5} title="Rental period" hint={`Monthly rentals run for whole calendar months, Monday to Saturday. Booking for a month opens ${MONTHLY_OPENS_DAYS_BEFORE} days before it begins.`}>
+                {period ? (
+                  <div className={cn("flex flex-col gap-4 rounded-[var(--radius-card)] border p-4 sm:flex-row sm:items-center sm:p-5", period.isOpen ? "border-success/30 bg-success-soft" : "border-line bg-paper")}>
+                    <span className={cn("grid size-12 shrink-0 place-items-center rounded-xl", period.isOpen ? "bg-white text-success" : "bg-white text-muted")}>
+                      <CalendarClock aria-hidden className="size-6" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="eyebrow text-[0.68rem] text-subtle">Starts {formatMonth(period.startDate)}</p>
+                      <p className="display mt-1 text-[1.25rem]">{formatPeriod(period.startDate, period.endDate)}</p>
+                      <p className="mt-1 text-sm text-muted">
+                        {formatDate(period.startDate, "long")} – {formatDate(period.endDate, "long")} · {period.playingDays} playing days
+                      </p>
                     </div>
-                  ) : (
-                    <div className={cn("relative transition-opacity", loading && "opacity-60")}>
-                      {loading ? <Spinner className="absolute -top-9 right-0 text-ink-subtle" /> : null}
-                      {courtAvail.availableCount === 0 ? (
-                        <Alert tone="info" title={noneLeftToday ? "No more slots today" : "Fully booked"} className="mb-5">
-                          {noneLeftToday
-                            ? "Today's remaining slots have passed. Try tomorrow or another date."
-                            : `${court.name} has no free ${duration === 60 ? "one-hour" : "two-hour"} slots on this date. Try another date, duration or court.`}
-                        </Alert>
-                      ) : null}
-                      <TimeSlotGrid
-                        slots={slots}
-                        selected={start}
-                        onSelect={(s) => {
-                          setStart(s);
-                          setNotice(null);
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
+                    <span
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1.5 self-start rounded-full px-3 py-1 text-xs font-bold sm:self-center",
+                        period.isOpen ? "bg-success text-white" : "bg-white text-ink ring-1 ring-line",
+                      )}
+                    >
+                      {period.isOpen ? "Booking open" : `Opens ${formatDate(period.opensOn, "weekday")}${daysToOpen ? ` · in ${daysToOpen} ${daysToOpen === 1 ? "day" : "days"}` : ""}`}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="h-24 animate-pulse rounded-[var(--radius-card)] bg-paper" aria-hidden />
+                )}
               </StepBlock>
             </>
+          ) : null}
+
+          {court ? (
+            <StepBlock
+              n={6}
+              title={isMonthly ? "Choose your daily time" : "Choose a time"}
+              hint={
+                isMonthly
+                  ? "Your one-hour slot is reserved every Monday to Saturday of the period. Only times free on every one of those days are offered."
+                  : `Courts can be booked online from ${describeHours(hours)}, every day. Bookings start on the hour.`
+              }
+            >
+              <div ref={slotsRef} className="space-y-5">
+                {isMonthly && period && !period.isOpen ? (
+                  <Alert tone="info" title={`${formatMonth(period.startDate)} isn't open for booking yet`}>
+                    Monthly slots for {formatMonth(period.startDate)} open on {formatDate(period.opensOn, "long")}, {MONTHLY_OPENS_DAYS_BEFORE} days before the month begins. You can book by the hour in
+                    the meantime.
+                  </Alert>
+                ) : isMonthly && monthlyPrice === null ? (
+                  <Alert tone="info" title="Plan not offered on this court">
+                    {court.name} doesn&apos;t offer a {months}-month plan. Choose another plan or court.
+                  </Alert>
+                ) : (
+                  <>
+                    <SlotLegend holdMinutes={holdMinutes} />
+                    {notice ? <Alert tone="warning">{notice}</Alert> : null}
+                    {loadError ? (
+                      <Alert tone="danger" title="Availability couldn't be loaded">
+                        <span className="flex flex-wrap items-center gap-3">
+                          {loadError}
+                          <Button size="sm" variant="outline" onClick={refresh}>
+                            <RefreshCw className="size-3.5" /> Try again
+                          </Button>
+                        </span>
+                      </Alert>
+                    ) : !courtAvail ? (
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4" aria-hidden>
+                        {Array.from({ length: 8 }, (_, i) => (
+                          <div key={i} className="h-[4.25rem] animate-pulse rounded-[var(--radius-control)] bg-paper" />
+                        ))}
+                      </div>
+                    ) : (
+                      <div className={cn("relative transition-opacity", loading && "opacity-60")}>
+                        {loading ? <Spinner className="absolute -top-9 right-0 text-subtle" /> : null}
+                        {courtAvail.availableCount === 0 ? (
+                          <Alert tone="info" title={noneLeftToday ? "No more slots today" : "Fully booked"} className="mb-5">
+                            {noneLeftToday
+                              ? "Today's remaining slots have passed. Try tomorrow or another date."
+                              : isMonthly
+                                ? `${court.name} has no time free on every day of this period. Try another court or plan.`
+                                : `${court.name} has no free ${duration === 60 ? "one-hour" : "two-hour"} slots on this date. Try another date, duration or court.`}
+                          </Alert>
+                        ) : null}
+                        <TimeSlotGrid
+                          slots={slots}
+                          selected={start}
+                          onSelect={(s) => {
+                            setStart(s);
+                            setNotice(null);
+                          }}
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </StepBlock>
           ) : sport ? null : (
-            <p className="rounded-[var(--radius-card)] border border-dashed border-ink-line-strong px-5 py-6 text-sm text-ink-muted">
-              Choose a sport to see its courts, prices and live availability.
-            </p>
+            <p className="rounded-[var(--radius-card)] border border-dashed border-line-strong px-5 py-6 text-sm text-muted">Choose a sport to see its courts, prices and live availability.</p>
           )}
         </div>
       </div>
 
       {/* Summary: sticky card on desktop */}
       <aside id="booking-summary" aria-label="Booking summary" className="hidden lg:block">
-        <div className="sticky top-24 rounded-[var(--radius-card)] border border-ink-line bg-ink-3 p-6">
-          <p className="eyebrow text-neon">Your booking</p>
-          <dl className="mt-5 space-y-3 text-sm">
-            {summaryRows.map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-4">
-                <dt className="text-ink-muted">{k}</dt>
-                <dd className={cn("text-right font-medium", !v && "text-ink-subtle")}>{v ?? "—"}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="mt-5 flex items-baseline justify-between border-t border-ink-line pt-5">
-            <span className="text-sm text-ink-muted">Total</span>
-            {selectedSlot ? (
-              <span className="display tabular text-[2.4rem] leading-none text-neon">{formatMoney(selectedSlot.price)}</span>
-            ) : court ? (
-              <span className="tabular text-sm text-white/80">{formatMoney(priceForDuration(court, duration))} · choose a time</span>
+        <div className="sticky top-24 overflow-hidden rounded-[var(--radius-card)] bg-ink text-white shadow-[var(--shadow-lift)]">
+          <div className="p-6">
+            <p className="eyebrow text-neon">Your booking</p>
+            <dl className="mt-5 space-y-3 text-sm">
+              {summaryRows.map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-4">
+                  <dt className="text-ink-muted">{k}</dt>
+                  <dd className={cn("text-right font-medium", !v && "text-ink-subtle")}>{v ?? "—"}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="mt-5 flex items-baseline justify-between border-t border-ink-line pt-5">
+              <span className="text-sm text-ink-muted">Total</span>
+              {selectedSlot ? (
+                <span className="display tabular text-[2.1rem] leading-none text-neon">{formatMoney(selectedSlot.price)}</span>
+              ) : unitPrice !== null ? (
+                <span className="tabular text-sm text-white/80">{formatMoney(unitPrice)} · choose a time</span>
+              ) : (
+                <span className="text-sm text-ink-muted">{court ? "Choose a plan" : "Choose a court"}</span>
+              )}
+            </div>
+            {sport === "pickleball" ? <p className="mt-4 text-xs leading-relaxed text-ink-muted">{PICKLEBALL_NOTICE}</p> : null}
+            <Button size="lg" className="mt-6 w-full disabled:bg-white/10 disabled:text-white/45 disabled:opacity-100 disabled:shadow-none" disabled={!canContinue} onClick={() => setCheckoutOpen(true)}>
+              Continue <ArrowRight className="size-4" />
+            </Button>
+            {!paymentsEnabled ? (
+              <p className="mt-3 text-xs text-ink-muted">Online payments are being set up, so bookings can&apos;t be completed online yet.</p>
             ) : (
-              <span className="text-sm text-ink-muted">Choose a court</span>
+              <p className="mt-3 flex gap-2 text-xs leading-relaxed text-ink-muted">
+                <Lock aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                Secure payment with Razorpay. Your slot is held for {holdMinutes} minutes while you pay.
+              </p>
             )}
           </div>
-          {sport === "pickleball" ? <p className="mt-4 text-xs leading-relaxed text-ink-muted">{PICKLEBALL_NOTICE}</p> : null}
-          <Button size="lg" className="mt-6 w-full disabled:bg-white/10 disabled:text-white/45 disabled:opacity-100" disabled={!canContinue} onClick={() => setCheckoutOpen(true)}>
-            Continue <ArrowRight className="size-4" />
-          </Button>
-          {!paymentsEnabled ? (
-            <p className="mt-3 text-xs text-ink-muted">Online payments are being set up, so bookings can&apos;t be completed online yet.</p>
-          ) : (
-            <p className="mt-3 flex gap-2 text-xs leading-relaxed text-ink-muted">
-              <Lock aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-              Secure payment with Razorpay. Your slot is held for {holdMinutes} minutes while you pay.
-            </p>
-          )}
         </div>
       </aside>
 
       {/* Summary: bottom bar on phones and tablets */}
       {selection ? (
-        <div role="region" aria-label="Selected slot" className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-ink-line bg-ink px-4 pt-3 text-white lg:hidden">
+        <div role="region" aria-label="Selected slot" className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-ink-line bg-ink px-4 pt-3 text-white shadow-[0_-8px_24px_-12px_rgb(4_24_17/0.5)] lg:hidden">
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-4">
             <div className="min-w-0 text-sm">
               <p className="truncate font-semibold">
                 {selection.courtName} · {formatMinutes(selection.startMinute)}
               </p>
               <p className="truncate text-ink-muted">
-                {formatDate(date, "weekday")} · {formatDuration(duration)} · <span className="font-bold text-neon">{formatMoney(selection.price)}</span>
+                {isMonthly ? `${formatPeriod(selection.date, selection.endDate)} · Mon–Sat` : `${formatDate(date, "weekday")} · ${formatDuration(duration)}`} ·{" "}
+                <span className="font-bold text-neon">{formatMoney(selection.price)}</span>
               </p>
             </div>
             <Button size="lg" disabled={!canContinue} onClick={() => setCheckoutOpen(true)} className="shrink-0">
@@ -438,6 +604,7 @@ export function BookingWizard({
         open={checkoutOpen}
         selection={selection}
         holdMinutes={holdMinutes}
+        firstStep={7}
         onClose={() => setCheckoutOpen(false)}
         onSlotUnavailable={(message) => {
           setCheckoutOpen(false);

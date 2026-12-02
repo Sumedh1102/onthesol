@@ -2,7 +2,6 @@ import Link from "next/link";
 import { BookLink } from "@/components/booking/selection-context";
 import { Wordmark } from "@/components/brand/wordmark";
 import { mailHref, site, telHref } from "@/content/site";
-import { SPORTS_CONTENT } from "@/content/sports";
 import { ContactValue } from "./contact-value";
 
 const POLICIES = [
@@ -15,25 +14,33 @@ const linkClass = "text-white/80 transition-colors hover:text-neon";
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-ink-line bg-ink-2 text-white print:hidden">
+    <footer className="bg-ink-2 text-white print:hidden">
       <div className="mx-auto max-w-7xl px-4 pt-16 pb-10 sm:px-6 lg:px-8">
         <div className="grid gap-12 sm:grid-cols-2 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
           <div className="sm:col-span-2 md:col-span-1">
             <Wordmark />
             <p className="mt-5 max-w-xs text-sm leading-relaxed text-ink-muted">{site.descriptor}. Book a court online, pay securely and play — or ask about monthly plans and coaching.</p>
-            <p className="mt-4 font-display text-base font-bold text-white italic">{site.motto}</p>
+            <p className="mt-4 font-display text-lg font-black text-neon uppercase italic">{site.motto}</p>
           </div>
 
           <div>
-            <h2 className="eyebrow text-ink-subtle">Sports</h2>
+            <h2 className="eyebrow text-neon">Explore</h2>
             <ul className="mt-4 space-y-2.5 text-sm">
-              {SPORTS_CONTENT.map((s) => (
-                <li key={s.slug}>
-                  <BookLink sport={s.slug} className={linkClass} aria-label={`Book ${s.name}`}>
-                    {s.name}
-                  </BookLink>
-                </li>
-              ))}
+              <li>
+                <Link href="/#sports" className={linkClass}>
+                  Our sports
+                </Link>
+              </li>
+              <li>
+                <Link href="/#courts" className={linkClass}>
+                  Our courts
+                </Link>
+              </li>
+              <li>
+                <BookLink type="monthly" className={linkClass}>
+                  Monthly rentals
+                </BookLink>
+              </li>
               <li>
                 <Link href="/#pricing" className={linkClass}>
                   Court rental rates
@@ -48,7 +55,7 @@ export function SiteFooter() {
           </div>
 
           <div>
-            <h2 className="eyebrow text-ink-subtle">Contact</h2>
+            <h2 className="eyebrow text-neon">Contact</h2>
             <address className="mt-4 space-y-2.5 text-sm not-italic text-white/80">
               {site.contact.phones.map((p) => (
                 <p key={p}>
@@ -67,7 +74,7 @@ export function SiteFooter() {
           </div>
 
           <div>
-            <h2 className="eyebrow text-ink-subtle">Policies</h2>
+            <h2 className="eyebrow text-neon">Policies</h2>
             <ul className="mt-4 space-y-2.5 text-sm">
               {POLICIES.map((l) => (
                 <li key={l.href}>

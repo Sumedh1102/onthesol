@@ -44,11 +44,34 @@ export const bookingRequestSchema = z.object({
   notes: optionalText(300),
 });
 
+/** A monthly rental request: court, plan and daily start time; period and price come from the server. */
+export const monthlyBookingRequestSchema = z.object({
+  type: z.literal("monthly"),
+  courtId: uuid,
+  /** The rental's first month, YYYY-MM-01. */
+  startDate: isoDate,
+  months: z.coerce.number().pipe(z.union([z.literal(1), z.literal(3)], { error: "Monthly plans are for 1 or 3 months" })),
+  startMinute: z.number().int().min(0).max(1439),
+  name: nameSchema,
+  email: emailSchema,
+  phone: phoneSchema,
+  notes: optionalText(300),
+});
+
+/** Sport slugs come from the database (lowercase words and hyphens), not a fixed list. */
+export const sportSlugSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Unknown sport").max(60);
+
+export const monthlyAvailabilityQuerySchema = z.object({
+  months: z.coerce.number().pipe(z.union([z.literal(1), z.literal(3)], { error: "Monthly plans are for 1 or 3 months" })).default(1),
+  court: z.string().max(80).optional(),
+  sport: sportSlugSchema.optional(),
+});
+
 export const availabilityQuerySchema = z.object({
   date: isoDate,
   duration: durationSchema.default(60),
   court: z.string().max(80).optional(),
-  sport: z.enum(["badminton", "pickleball", "basketball"]).optional(),
+  sport: sportSlugSchema.optional(),
 });
 
 export const bookingCodeSchema = z.string().regex(/^SP-[2-9A-HJ-NP-Z]{6}$/, "Invalid booking reference");

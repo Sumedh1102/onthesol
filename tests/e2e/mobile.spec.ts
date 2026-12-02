@@ -9,8 +9,8 @@ test("mobile: menu, layout and a full booking with the bottom bar", async ({ pag
   await page.getByRole("button", { name: "Open menu" }).click();
   const menu = page.locator("#mobile-menu");
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole("link", { name: "About Us" })).toBeVisible();
-  await menu.getByRole("link", { name: "Court Rentals" }).click();
+  await expect(menu.getByRole("link", { name: "About" })).toBeVisible();
+  await menu.getByRole("link", { name: "Pricing" }).click();
   await expect(menu).toBeHidden();
 
   // Phones get rate-card cards instead of the table.

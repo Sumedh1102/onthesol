@@ -1,13 +1,15 @@
-import { bookingRequestSchema } from "@/lib/validation";
+import { bookingRequestSchema, monthlyBookingRequestSchema } from "@/lib/validation";
 import { DomainError } from "@/server/errors";
 import { assertSameOrigin, clientIp, errorResponse, json, readJson } from "@/server/http";
 import { bookingReceiptPath, paymentsEnabled, startCheckout } from "@/server/payments/service";
 import { bookingAccessToken, rateLimit } from "@/server/security";
-import { createBookingHold, releaseHold } from "@/server/services/bookings";
+import { createBookingHold, createMonthlyHold, releaseHold } from "@/server/services/bookings";
 
 /**
- * Step 8 of the booking flow: validates the slot on the server, holds it for the payment
+ * Last step of the booking flow: validates the slot on the server, holds it for the payment
  * window and creates the Razorpay order. Returns what the browser needs to open Checkout.
+ * `type: "monthly"` requests a monthly rental; anything else is an hourly booking (the
+ * original request shape, unchanged).
  */
 export async function POST(req: Request) {
   try {
@@ -17,15 +19,30 @@ export async function POST(req: Request) {
     }
     if (!paymentsEnabled()) throw new DomainError("Online booking is temporarily unavailable because payments aren't set up yet.", "PAYMENTS_UNAVAILABLE", 503);
 
-    const input = bookingRequestSchema.parse(await readJson(req));
-    const booking = await createBookingHold({
-      courtId: input.courtId,
-      date: input.date,
-      startMinute: input.startMinute,
-      duration: input.duration,
-      customer: { name: input.name, phone: input.phone, email: input.email },
-      notes: input.notes,
-    });
+    const body = await readJson(req);
+    const monthly = typeof body === "object" && body !== null && (body as { type?: unknown }).type === "monthly";
+    let booking: Awaited<ReturnType<typeof createBookingHold>>;
+    if (monthly) {
+      const input = monthlyBookingRequestSchema.parse(body);
+      booking = await createMonthlyHold({
+        courtId: input.courtId,
+        startDate: input.startDate,
+        months: input.months,
+        startMinute: input.startMinute,
+        customer: { name: input.name, phone: input.phone, email: input.email },
+        notes: input.notes,
+      });
+    } else {
+      const input = bookingRequestSchema.parse(body);
+      booking = await createBookingHold({
+        courtId: input.courtId,
+        date: input.date,
+        startMinute: input.startMinute,
+        duration: input.duration,
+        customer: { name: input.name, phone: input.phone, email: input.email },
+        notes: input.notes,
+      });
+    }
 
     try {
       const checkout = await startCheckout(booking);

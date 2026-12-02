@@ -103,3 +103,18 @@ export function formatDuration(minutes: number): string {
   const m = minutes % 60;
   return m ? `${h} h ${m} min` : `${h} hour${h > 1 ? "s" : ""}`;
 }
+
+/** "January 2027" for any date in that month. */
+export function formatMonth(iso: string): string {
+  const d = parseISODate(iso.slice(0, 10));
+  return `${MONTHS_LONG[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+/** "January 2027" or "January – March 2027" / "December 2026 – February 2027" for a rental period. */
+export function formatPeriod(startIso: string, endIso: string): string {
+  const a = parseISODate(startIso.slice(0, 10));
+  const b = parseISODate(endIso.slice(0, 10));
+  if (a.getUTCFullYear() === b.getUTCFullYear() && a.getUTCMonth() === b.getUTCMonth()) return formatMonth(startIso);
+  if (a.getUTCFullYear() === b.getUTCFullYear()) return `${MONTHS_LONG[a.getUTCMonth()]} – ${MONTHS_LONG[b.getUTCMonth()]} ${b.getUTCFullYear()}`;
+  return `${formatMonth(startIso)} – ${formatMonth(endIso)}`;
+}

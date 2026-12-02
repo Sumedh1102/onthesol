@@ -5,6 +5,8 @@ import { CancelBookingForm, RefundForm } from "@/components/admin/booking-action
 import { PageHeader, Panel } from "@/components/admin/page-header";
 import { Alert } from "@/components/ui/field";
 import { BookingStatusBadge, PaymentStatusBadge } from "@/components/admin/status-badge";
+import { bookingKindLabel } from "@/lib/booking/describe";
+import { rentalDays } from "@/lib/booking/monthly";
 import { formatDate, formatDateTime, formatDuration, formatMinutes, formatMoney } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { requireStaff } from "@/server/auth/guards";
@@ -36,10 +38,19 @@ export default async function AdminBookingPage({ params, searchParams }: PagePro
   const details: [string, string][] = [
     ["Sport", sport.name],
     ["Court", court.name],
-    ["Date", formatDate(b.date, "long")],
-    ["Start", formatMinutes(b.startMinute)],
-    ["End", formatMinutes(b.endMinute)],
-    ["Duration", formatDuration(b.endMinute - b.startMinute)],
+    ["Type", bookingKindLabel(b)],
+    ...((b.kind === "MONTHLY"
+      ? [
+          ["Period", `${formatDate(b.date, "long")} – ${formatDate(b.endDate, "long")}`],
+          ["Daily slot", `${formatMinutes(b.startMinute)} – ${formatMinutes(b.endMinute)}, Monday to Saturday`],
+          ["Playing days", `${rentalDays(b.date, b.endDate).length}`],
+        ]
+      : [
+          ["Date", formatDate(b.date, "long")],
+          ["Start", formatMinutes(b.startMinute)],
+          ["End", formatMinutes(b.endMinute)],
+          ["Duration", formatDuration(b.endMinute - b.startMinute)],
+        ]) as [string, string][]),
     ["Amount", formatMoney(b.total)],
     ["Source", b.source === "ONLINE" ? "Online" : b.source === "WALK_IN" ? "Walk-in" : "Admin"],
     ["Created", formatDateTime(b.createdAt)],

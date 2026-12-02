@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { isPlaceholder, site } from "@/content/site";
+import { rentalDays } from "@/lib/booking/monthly";
 import { findCustomerBooking } from "@/server/queries/public";
 
 function icsDate(date: string, minute: number) {
@@ -10,13 +11,15 @@ function icsDate(date: string, minute: number) {
 
 const escape = (v: string) => v.replace(/[\\;,]/g, (c) => `\\${c}`);
 
-/** Calendar file for a confirmed booking (linked from the confirmation page). */
+/** Calendar file for a confirmed booking (linked from the confirmation page); monthly rentals repeat Monday–Saturday. */
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/bookings/[code]/ics">) {
   const { code } = await ctx.params;
   const found = await findCustomerBooking(code, req.nextUrl.searchParams.get("t"));
   if (!found || !["PAID", "CONFIRMED"].includes(found.booking.status)) return new Response("Not found", { status: 404 });
   const { booking, court, sport } = found;
   const address = site.contact.addressLines.filter((l) => !isPlaceholder(l)).join(", ");
+  const monthly = booking.kind === "MONTHLY";
+  const first = monthly ? (rentalDays(booking.date, booking.endDate)[0] ?? booking.date) : booking.date;
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const body = [
     "BEGIN:VCALENDAR",
@@ -25,8 +28,9 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/bookings/[co
     "BEGIN:VEVENT",
     `UID:${booking.code}@${new URL(site.url).hostname}`,
     `DTSTAMP:${stamp}`,
-    `DTSTART:${icsDate(booking.date, booking.startMinute)}`,
-    `DTEND:${icsDate(booking.date, booking.endMinute)}`,
+    `DTSTART:${icsDate(first, booking.startMinute)}`,
+    `DTEND:${icsDate(first, booking.endMinute)}`,
+    ...(monthly ? [`RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA;UNTIL=${icsDate(booking.endDate, booking.endMinute)}`] : []),
     `SUMMARY:${escape(`${sport.name} · ${court.name}`)} (${booking.code})`,
     `LOCATION:${escape(address ? `${site.name}, ${address}` : site.name)}`,
     "END:VEVENT",

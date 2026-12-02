@@ -3,18 +3,18 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 const base =
-  "inline-flex items-center justify-center gap-2 rounded-full font-semibold whitespace-nowrap transition-[background-color,color,border-color,transform] duration-200 ease-out active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45";
+  "inline-flex items-center justify-center gap-2 rounded-[var(--radius-control)] font-semibold whitespace-nowrap transition-[background-color,color,border-color,transform,box-shadow] duration-200 ease-out active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45";
 
 const variants = {
-  /** Neon with black text — the one primary action per view (works on any surface). */
-  primary: "bg-neon text-ink hover:bg-neon-300",
-  /** White on black surfaces; turns neon on hover. */
-  light: "bg-white text-ink hover:bg-neon",
-  /** Outline for black surfaces. */
-  ghostLight: "border border-ink-line-strong text-white hover:border-white hover:bg-white/5",
-  /** Black, for light surfaces (admin). */
+  /** Sun orange with white text — the one primary action per view (works on any surface). */
+  primary: "bg-sun text-white shadow-[0_6px_18px_-8px_rgb(226_104_12/0.7)] hover:bg-sun-hover hover:-translate-y-px",
+  /** White on green surfaces; turns orange on hover. */
+  light: "bg-white text-ink hover:bg-neon hover:text-ink",
+  /** Outline for green surfaces. */
+  ghostLight: "border border-white/40 text-white hover:border-white hover:bg-white/10",
+  /** Forest green, for light surfaces. */
   dark: "bg-ink text-white hover:bg-ink-4",
-  /** Outline for light surfaces (admin). */
+  /** Outline for light surfaces. */
   outline: "border border-line-strong bg-white text-ink hover:border-ink",
   ghost: "text-ink hover:bg-paper-2",
   danger: "bg-[#b4372a] text-white hover:bg-[#9a2f24]",

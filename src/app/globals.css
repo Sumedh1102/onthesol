@@ -1,56 +1,67 @@
 @import "tailwindcss";
 
 /* ──────────────────────────────────────────────────────────────────────────
-   On The Sol Sports Academy — neon black and white.
-   Black surfaces and white type carry the site; condensed display type carries
-   the energy. Neon (#B7FF00) is kept for a few jobs only: the primary action,
-   the selected time slot, the active navigation link, key prices, live status
-   and small accents. Everything else is black, white and grey.
+   On The Sol Sports Academy — forest green, sun orange and warm cream.
+   Deep forest green carries the header, hero, footer and admin sidebar; the
+   content sections are warm cream with white cards; sun orange (the logo's
+   swoosh) marks the primary action, the active link, the selected slot, key
+   prices and small accents. Headlines are bold Montserrat (heavy italic
+   capitals in the hero), body copy is Inter.
 
-   Surfaces: ink #080808 (page) · ink-2 #111111 (alternate sections) ·
-   ink-3 #171717 (cards) · ink-line #303030 (borders) · ink-muted #BDBDBD.
+   Token names kept from the earlier theme so every component follows along:
+   ink*  = forest-green surfaces (ink is also the text colour on light surfaces)
+   neon* = sun orange (neon-ink is orange that is legible as text on cream/white)
+   paper/line/muted = the cream surfaces, borders and secondary text.
 
-   The admin dashboard keeps light content panels (paper/line/muted tokens) under
-   a black sidebar. Components shared by both (form fields, alerts, badges) use
-   the switching tokens below (fg, edge, field, success, …): dark by default,
-   light inside `.surface-light`.
+   Shared controls (fields, alerts, badges) use the switching tokens (fg, edge,
+   field, success, …): light by default and inside `.surface-light`, dark inside
+   `.surface-dark`.
    ────────────────────────────────────────────────────────────────────────── */
 @theme {
   --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-display-face), var(--font-body), ui-sans-serif, system-ui, sans-serif;
 
-  /* Black surfaces (ink is also the text colour on light surfaces) */
-  --color-ink: #080808;
-  --color-ink-2: #111111;
-  --color-ink-3: #171717;
-  --color-ink-4: #1f1f1f;
-  --color-ink-line: #303030;
-  --color-ink-line-strong: #5a5a5a;
-  --color-ink-muted: #bdbdbd;
-  --color-ink-subtle: #8c8c8c;
+  /* Forest-green surfaces (ink is also the text colour on light surfaces) */
+  --color-ink: #0b3326;
+  --color-ink-2: #08281e;
+  --color-ink-3: #0f3e2f;
+  --color-ink-4: #145040;
+  --color-ink-line: #245c4a;
+  --color-ink-line-strong: #3f7a66;
+  --color-ink-muted: #c6d7cf;
+  --color-ink-subtle: #93b1a5;
 
-  /* Neon accent. On light surfaces neon is only a fill (with ink text);
-     neon-ink is its legible stand-in for text there. */
-  --color-neon: #b7ff00;
-  --color-neon-300: #ccff4d;
-  --color-neon-ink: #3f5700;
+  /* Sun orange. neon = accents and fills on green; sun = button fill with white text;
+     neon-ink = orange text on light surfaces. */
+  --color-neon: #f7931e;
+  --color-neon-300: #fbac4f;
+  --color-neon-ink: #a94c06;
+  --color-sun: #e2680c;
+  --color-sun-hover: #c95a08;
+  --color-sun-soft: #fdebd6;
 
-  /* Light surfaces: the admin content area and print */
-  --color-paper: #f4f4f4;
-  --color-paper-2: #e8e8e8;
-  --color-line: #dcdcdc;
-  --color-line-strong: #c2c2c2;
-  --color-muted: #555555;
-  --color-subtle: #6b6b6b;
+  /* A second green for monthly rentals in schedules and badges */
+  --color-brand: #1f6b52;
 
-  /* Soft status fills for light surfaces (admin) */
-  --color-success-soft: #e4f2e8;
-  --color-warning-soft: #fbf0db;
-  --color-danger-soft: #fbe9e6;
-  --color-info-soft: #e6f1f8;
+  /* Warm cream surfaces: the public sections, the admin content area and print */
+  --color-paper: #f6f2ea;
+  --color-paper-2: #ece5d8;
+  --color-line: #e3dacb;
+  --color-line-strong: #cbbfab;
+  --color-muted: #4e5e57;
+  --color-subtle: #65756e;
 
-  --radius-card: 0.75rem;
-  --radius-control: 0.5rem;
+  /* Soft status fills for light surfaces */
+  --color-success-soft: #e3f1e7;
+  --color-warning-soft: #fcf0dc;
+  --color-danger-soft: #fbe8e4;
+  --color-info-soft: #e5f0f5;
+
+  --radius-card: 1rem;
+  --radius-control: 0.625rem;
+
+  --shadow-card: 0 1px 2px rgb(11 51 38 / 0.05), 0 8px 24px -12px rgb(11 51 38 / 0.18);
+  --shadow-lift: 0 2px 4px rgb(11 51 38 / 0.06), 0 18px 40px -16px rgb(11 51 38 / 0.3);
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 
@@ -68,7 +79,7 @@
   }
 }
 
-/* Tokens that follow the surface they are on (dark by default, light in .surface-light). */
+/* Tokens that follow the surface they are on (light by default, dark in .surface-dark). */
 @theme inline {
   --color-fg: var(--fg);
   --color-fg-muted: var(--fg-muted);
@@ -83,33 +94,34 @@
 }
 
 @layer base {
-  :root {
-    color-scheme: dark;
-    --fg: #ffffff;
-    --fg-muted: #bdbdbd;
-    --fg-subtle: #8c8c8c;
-    --field: #111111;
-    --edge: #303030;
-    --edge-strong: #5a5a5a;
-    --success: #b7ff00;
-    --warning: #f5b942;
-    --danger: #ff7a6b;
-    --info: #7cc4ff;
-    --focus: #b7ff00;
-  }
+  :root,
   .surface-light {
     color-scheme: light;
-    --fg: #080808;
-    --fg-muted: #555555;
-    --fg-subtle: #6b6b6b;
+    --fg: #0b3326;
+    --fg-muted: #4e5e57;
+    --fg-subtle: #65756e;
     --field: #ffffff;
-    --edge: #dcdcdc;
-    --edge-strong: #c2c2c2;
-    --success: #1d7a3e;
-    --warning: #9a5b0b;
+    --edge: #e3dacb;
+    --edge-strong: #cbbfab;
+    --success: #1a7340;
+    --warning: #995a0a;
     --danger: #b4372a;
-    --info: #0b6aa8;
-    --focus: #080808;
+    --info: #0b6a92;
+    --focus: #e2680c;
+  }
+  .surface-dark {
+    color-scheme: dark;
+    --fg: #ffffff;
+    --fg-muted: #c6d7cf;
+    --fg-subtle: #93b1a5;
+    --field: #08281e;
+    --edge: #245c4a;
+    --edge-strong: #3f7a66;
+    --success: #7fdca0;
+    --warning: #fbc165;
+    --danger: #ff8f80;
+    --info: #8fd0f0;
+    --focus: #f7931e;
   }
   html {
     -webkit-text-size-adjust: 100%;
@@ -127,8 +139,8 @@
     }
   }
   body {
-    background: var(--color-ink);
-    color: #fff;
+    background: var(--color-paper);
+    color: var(--color-ink);
     font-family: var(--font-sans);
     font-feature-settings: "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
@@ -139,7 +151,6 @@
     background: var(--color-neon);
     color: var(--color-ink);
   }
-  /* Neon on black, ink on light surfaces. */
   :focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
@@ -158,45 +169,78 @@
     font: inherit;
   }
   dialog::backdrop {
-    background: rgb(0 0 0 / 0.78);
+    background: rgb(4 24 17 / 0.72);
+    backdrop-filter: blur(2px);
   }
 }
 
 @layer components {
-  /* Condensed athletic headlines. */
+  /* Section and page headlines: bold, tight Montserrat. */
   .display {
     font-family: var(--font-display);
-    font-stretch: 72%;
     font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: -0.005em;
-    line-height: 0.88;
+    letter-spacing: -0.025em;
+    line-height: 1.04;
   }
-  /* The academy name, set wide and heavy like the logo lockup. */
-  .wordmark {
+  /* The hero's heavy italic capitals (the academy's sign-writing). */
+  .display-hero {
     font-family: var(--font-display);
-    font-stretch: 112%;
+    font-style: italic;
     font-weight: 900;
     text-transform: uppercase;
+    letter-spacing: -0.02em;
+    line-height: 0.92;
+  }
+  /* The academy name, set heavy like the logo lockup. */
+  .wordmark {
+    font-family: var(--font-display);
+    font-weight: 800;
+    text-transform: uppercase;
     letter-spacing: -0.01em;
-    line-height: 0.9;
+    line-height: 0.95;
   }
   .eyebrow {
     font-size: 0.75rem;
     line-height: 1rem;
-    font-weight: 600;
+    font-weight: 700;
     letter-spacing: 0.18em;
     text-transform: uppercase;
   }
   .tabular {
     font-variant-numeric: tabular-nums;
   }
+  /* A short orange rule under centred section headings. */
+  .accent-rule {
+    display: block;
+    width: 3.5rem;
+    height: 3px;
+    border-radius: 999px;
+    background: var(--color-neon);
+  }
+  /* White card on cream: soft border and shadow, a gentle lift on hover when interactive. */
+  .card {
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    background: #fff;
+    box-shadow: var(--shadow-card);
+  }
+  .card-hover {
+    transition:
+      transform 300ms var(--ease-out-expo),
+      box-shadow 300ms var(--ease-out-expo),
+      border-color 300ms;
+  }
+  .card-hover:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-lift);
+    border-color: var(--color-line-strong);
+  }
   /* Hatched fill for time closed by the academy (blocks, maintenance). */
   .hatched {
-    background-image: repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.05) 0 6px, transparent 6px 12px);
+    background-image: repeating-linear-gradient(-45deg, rgb(11 51 38 / 0.07) 0 6px, transparent 6px 12px);
   }
-  .surface-light .hatched {
-    background-image: repeating-linear-gradient(-45deg, rgb(8 8 8 / 0.06) 0 6px, transparent 6px 12px);
+  .surface-dark .hatched {
+    background-image: repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.06) 0 6px, transparent 6px 12px);
   }
 }
 

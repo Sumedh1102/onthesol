@@ -6,7 +6,9 @@ import { BookingStatusPoller } from "@/components/booking/booking-status-poller"
 import { PrintButton } from "@/components/booking/print-button";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
-import { formatDate, formatDateTime, formatDuration, formatMinutes, formatMoney } from "@/lib/format";
+import { bookingKindLabel } from "@/lib/booking/describe";
+import { rentalDays } from "@/lib/booking/monthly";
+import { formatDate, formatDateTime, formatDuration, formatMinutes, formatMoney, formatTimeRange } from "@/lib/format";
 import { site } from "@/content/site";
 import { PICKLEBALL_NOTICE } from "@/content/sports";
 import { findCustomerBooking } from "@/server/queries/public";
@@ -63,10 +65,19 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
     ["Sport", sport.name],
     ["Court", court.name],
     ...(court.surface ? ([["Surface", court.surface]] as [string, string][]) : []),
-    ["Date", formatDate(booking.date, "long")],
-    ["Start time", formatMinutes(booking.startMinute)],
-    ["End time", formatMinutes(booking.endMinute)],
-    ["Duration", formatDuration(duration)],
+    ...((booking.kind === "MONTHLY"
+      ? [
+          ["Booking type", bookingKindLabel(booking)],
+          ["Rental period", `${formatDate(booking.date, "long")} – ${formatDate(booking.endDate, "long")}`],
+          ["Daily slot", `${formatTimeRange(booking.startMinute, booking.endMinute)} (Monday to Saturday)`],
+          ["Playing days", `${rentalDays(booking.date, booking.endDate).length} days`],
+        ]
+      : [
+          ["Date", formatDate(booking.date, "long")],
+          ["Start time", formatMinutes(booking.startMinute)],
+          ["End time", formatMinutes(booking.endMinute)],
+          ["Duration", formatDuration(duration)],
+        ]) as [string, string][]),
     ["Name", booking.customerName],
     ["Amount", formatMoney(booking.total)],
   ];
@@ -75,30 +86,30 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
   }
 
   return (
-    <div className="bg-ink pt-28 pb-20 sm:pt-32">
+    <div className="bg-paper pt-28 pb-20 sm:pt-32">
       <div className="mx-auto max-w-3xl px-4 sm:px-6">
-        <div className="overflow-hidden rounded-[var(--radius-card)] border border-ink-line bg-ink-3">
-          <div className={view.tone === "success" ? "bg-ink-2 px-6 py-8 sm:px-10 sm:py-10" : "border-b border-ink-line px-6 py-8 sm:px-10"}>
+        <div className="card overflow-hidden">
+          <div className={view.tone === "success" ? "surface-dark bg-ink px-6 py-8 text-white sm:px-10 sm:py-10" : "border-b border-line px-6 py-8 sm:px-10"}>
             <div className="flex items-start justify-between gap-4">
               <span
                 aria-hidden
                 className={
                   view.tone === "success"
-                    ? "grid size-14 place-items-center rounded-full bg-neon text-ink"
+                    ? "grid size-14 place-items-center rounded-full bg-sun text-white"
                     : view.tone === "pending"
                       ? "grid size-14 place-items-center rounded-full bg-warning/12 text-warning"
-                      : "grid size-14 place-items-center rounded-full bg-white/8 text-ink-muted"
+                      : "grid size-14 place-items-center rounded-full bg-paper-2 text-muted"
                 }
               >
                 {view.tone === "success" ? <Check className="size-7" strokeWidth={2.5} /> : view.tone === "pending" ? <Clock3 className="size-7" /> : <XCircle className="size-7" />}
               </span>
               <div className="text-right">
-                <p className="eyebrow text-ink-subtle">Booking reference</p>
-                <p className="display tabular mt-1 text-[1.9rem] leading-none">{booking.code}</p>
+                <p className={view.tone === "success" ? "eyebrow text-ink-subtle" : "eyebrow text-subtle"}>Booking reference</p>
+                <p className="display tabular mt-1 text-[1.6rem] leading-none">{booking.code}</p>
               </div>
             </div>
-            <h1 className="display mt-6 text-[clamp(2.4rem,7vw,3.75rem)]">{view.title}</h1>
-            <p className="mt-3 max-w-xl text-ink-muted">{view.text}</p>
+            <h1 className="display mt-6 text-[clamp(2rem,5.5vw,3rem)]">{view.title}</h1>
+            <p className={view.tone === "success" ? "mt-3 max-w-xl text-ink-muted" : "mt-3 max-w-xl text-muted"}>{view.text}</p>
             {view.tone === "pending" ? (
               <div className="mt-4">
                 <BookingStatusPoller code={booking.code} token={token} status={booking.status} />
@@ -106,28 +117,28 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
             ) : null}
           </div>
 
-          <dl className="grid gap-px border-t border-ink-line bg-ink-line sm:grid-cols-2">
+          <dl className="grid gap-px border-t border-line bg-line sm:grid-cols-2">
             {rows.map(([k, v], i) => (
-              <div key={k} className={`bg-ink-3 px-6 py-4 sm:px-10 ${i === rows.length - 1 && rows.length % 2 ? "sm:col-span-2" : ""}`}>
-                <dt className="eyebrow text-ink-subtle">{k}</dt>
+              <div key={k} className={`bg-white px-6 py-4 sm:px-10 ${i === rows.length - 1 && rows.length % 2 ? "sm:col-span-2" : ""}`}>
+                <dt className="eyebrow text-subtle">{k}</dt>
                 <dd className="mt-1 font-medium break-words">{v}</dd>
               </div>
             ))}
           </dl>
 
           {view.tone === "success" ? (
-            <div className="border-t border-ink-line px-6 py-5 text-sm sm:px-10">
-              <p className="eyebrow text-neon">Before you play</p>
-              <ul className="mt-3 space-y-2 text-ink-muted">
+            <div className="border-t border-line px-6 py-5 text-sm sm:px-10">
+              <p className="eyebrow text-neon-ink">Before you play</p>
+              <ul className="mt-3 space-y-2 text-muted">
                 <li className="flex gap-2.5">
-                  <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-neon" /> Arrive a few minutes early — the court is yours for the booked time only.
+                  <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-success" /> Arrive a few minutes early — the court is yours for the booked time only.
                 </li>
                 <li className="flex gap-2.5">
-                  <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-neon" /> Keep your booking reference <span className="font-semibold text-white">{booking.code}</span> handy.
+                  <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-success" /> Keep your booking reference <span className="font-semibold text-ink">{booking.code}</span> handy.
                 </li>
                 {sport.slug === "pickleball" ? (
-                  <li className="flex gap-2.5 font-medium text-white">
-                    <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-neon" /> {PICKLEBALL_NOTICE}
+                  <li className="flex gap-2.5 font-medium text-ink">
+                    <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-neon-ink" /> {PICKLEBALL_NOTICE}
                   </li>
                 ) : null}
               </ul>
@@ -135,24 +146,24 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
           ) : null}
 
           {payment?.refundStatus ? (
-            <div className="border-t border-ink-line px-6 py-4 text-sm sm:px-10">
+            <div className="border-t border-line px-6 py-4 text-sm sm:px-10">
               <Badge tone={payment.refundStatus === "processed" ? "success" : payment.refundStatus === "failed" ? "danger" : "warning"}>
                 Refund {payment.refundStatus === "requested" ? "requested" : payment.refundStatus}
               </Badge>
-              {payment.refundReference ? <span className="ml-2 text-ink-muted">Razorpay reference {payment.refundReference}</span> : null}
+              {payment.refundReference ? <span className="ml-2 text-muted">Razorpay reference {payment.refundReference}</span> : null}
             </div>
           ) : null}
 
-          <div className="no-print flex flex-col gap-3 border-t border-ink-line bg-ink-2 px-6 py-5 sm:flex-row sm:flex-wrap sm:px-10">
+          <div className="no-print flex flex-col gap-3 border-t border-line bg-paper px-6 py-5 sm:flex-row sm:flex-wrap sm:px-10">
             {view.tone === "success" ? (
               <>
-                <a href={`/api/bookings/${booking.code}/ics?t=${encodeURIComponent(token)}`} className={buttonClass({ variant: "light" })}>
+                <a href={`/api/bookings/${booking.code}/ics?t=${encodeURIComponent(token)}`} className={buttonClass({ variant: "dark" })}>
                   <CalendarPlus className="size-4" /> Add to calendar
                 </a>
                 <PrintButton />
               </>
             ) : null}
-            <Link href="/#book" className={buttonClass({ variant: view.tone === "success" ? "ghostLight" : "primary" }, "sm:ml-auto")}>
+            <Link href="/#book" className={buttonClass({ variant: view.tone === "success" ? "outline" : "primary" }, "sm:ml-auto")}>
               {view.tone === "success" ? (
                 "Book another court"
               ) : (
@@ -164,9 +175,9 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
           </div>
         </div>
 
-        <p className="mt-6 text-center text-sm text-ink-muted">
-          Keep this page&apos;s link to come back to your booking. Need help? Contact {site.name} with reference <span className="font-semibold text-white">{booking.code}</span>.{" "}
-          <Link href="/cancellation-policy" className="underline underline-offset-2 hover:text-white">
+        <p className="mt-6 text-center text-sm text-muted">
+          Keep this page&apos;s link to come back to your booking. Need help? Contact {site.name} with reference <span className="font-semibold text-ink">{booking.code}</span>.{" "}
+          <Link href="/cancellation-policy" className="underline underline-offset-2 hover:text-ink">
             Cancellation &amp; refund policy
           </Link>
         </p>

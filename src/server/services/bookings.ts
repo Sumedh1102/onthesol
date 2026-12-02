@@ -1,12 +1,23 @@
 import "server-only";
-import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, ne, or } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db, type DbOrTx, type Transaction } from "@/server/db";
 import { bookingEvents, bookings, courtBlocks, courts, sports, type Booking, type BookingStatus, type Court } from "@/server/db/schema";
 import { computeAvailability, priceForDuration, type BlockRange, type CourtForAvailability, type OccupiedRange } from "@/lib/booking/engine";
 import { checkSlotRules, isDuration, type Duration } from "@/lib/booking/rules";
+import {
+  isMonthlyPlan,
+  MONTHLY_PLANS,
+  MONTHLY_SLOT_MINUTES,
+  monthlyPlanPrice,
+  monthlyStartError,
+  rangeHasRentalDay,
+  rentalDays,
+  rentalPeriod,
+  upcomingMonthlyWindow,
+} from "@/lib/booking/monthly";
 import type { BookingSettings } from "@/lib/settings-types";
 import { addDays, isValidISODate, nowMinutesInTz, rangesOverlap, todayInTz } from "@/lib/time";
-import { formatDate, formatTimeRange } from "@/lib/format";
+import { formatDate, formatPeriod, formatTimeRange } from "@/lib/format";
 import { audit } from "@/server/audit";
 import { getBookingSettings, hoursOf } from "@/server/settings";
 import { bookingRuleViolation, DomainError, isExclusionViolation, isUniqueViolation } from "@/server/errors";
@@ -60,6 +71,16 @@ function occupyingFilter(now: Date) {
   );
 }
 
+/** Bookings that occupy `date` (an hourly booking that day, or a monthly rental covering it). */
+export function occupiesDate(date: string) {
+  return sql`${bookings.days} @> ${date}::date`;
+}
+
+/** Bookings sharing at least one rental day (Monday–Saturday) with the period. */
+function overlapsRentalPeriod(startDate: string, endDate: string) {
+  return sql`${bookings.days} && booking_days(${startDate}::date, ${endDate}::date, true)`;
+}
+
 /** Active bookings and closures for courts on one date. */
 async function loadDay(conn: DbOrTx, date: string, courtIds: string[], opts: { excludeBookingId?: string } = {}) {
   if (!courtIds.length) return { bookings: [] as OccupiedRange[], blocks: [] as BlockRange[] };
@@ -68,7 +89,7 @@ async function loadDay(conn: DbOrTx, date: string, courtIds: string[], opts: { e
     conn
       .select({ id: bookings.id, courtId: bookings.courtId, startMinute: bookings.startMinute, endMinute: bookings.endMinute, status: bookings.status })
       .from(bookings)
-      .where(and(eq(bookings.date, date), inArray(bookings.courtId, courtIds), occupyingFilter(now))),
+      .where(and(occupiesDate(date), inArray(bookings.courtId, courtIds), occupyingFilter(now))),
     conn
       .select({ courtId: courtBlocks.courtId, type: courtBlocks.type, startMinute: courtBlocks.startMinute, endMinute: courtBlocks.endMinute, reason: courtBlocks.reason })
       .from(courtBlocks)
@@ -79,6 +100,31 @@ async function loadDay(conn: DbOrTx, date: string, courtIds: string[], opts: { e
       .filter((b) => b.id !== opts.excludeBookingId)
       .map<OccupiedRange>((b) => ({ courtId: b.courtId, startMinute: b.startMinute, endMinute: b.endMinute, held: b.status === "PENDING" || b.status === "PAYMENT_INITIATED" })),
     blocks: blockRows as BlockRange[],
+  };
+}
+
+/**
+ * Everything that occupies time on the courts during a monthly rental period: active bookings
+ * (hourly or monthly) on any of its Monday–Saturday days, and closures touching those days.
+ */
+async function loadPeriod(conn: DbOrTx, startDate: string, endDate: string, courtIds: string[]) {
+  if (!courtIds.length) return { bookings: [] as (OccupiedRange & { date: string; endDate: string; kind: string })[], blocks: [] as BlockRange[] };
+  const now = new Date();
+  const [rows, blockRows] = await Promise.all([
+    conn
+      .select({ courtId: bookings.courtId, date: bookings.date, endDate: bookings.endDate, kind: bookings.kind, startMinute: bookings.startMinute, endMinute: bookings.endMinute, status: bookings.status })
+      .from(bookings)
+      .where(and(overlapsRentalPeriod(startDate, endDate), inArray(bookings.courtId, courtIds), occupyingFilter(now)))
+      .orderBy(asc(bookings.date), asc(bookings.startMinute)),
+    conn
+      .select({ courtId: courtBlocks.courtId, type: courtBlocks.type, startDate: courtBlocks.startDate, endDate: courtBlocks.endDate, startMinute: courtBlocks.startMinute, endMinute: courtBlocks.endMinute, reason: courtBlocks.reason })
+      .from(courtBlocks)
+      .where(and(inArray(courtBlocks.courtId, courtIds), lte(courtBlocks.startDate, endDate), gte(courtBlocks.endDate, startDate))),
+  ]);
+  return {
+    bookings: rows.map((b) => ({ ...b, held: b.status === "PENDING" || b.status === "PAYMENT_INITIATED" })),
+    // A closure only matters if it touches a playing day (a Sunday-only block doesn't).
+    blocks: blockRows.filter((b) => rangeHasRentalDay(b.startDate > startDate ? b.startDate : startDate, b.endDate < endDate ? b.endDate : endDate)) as BlockRange[],
   };
 }
 
@@ -127,6 +173,51 @@ export async function getAvailability(input: { date: string; duration: number; s
     nowMinute: nowMinuteFor(input.date, today, settings.timezone),
   });
 }
+
+/**
+ * Monthly rental availability: for the upcoming rental month (and a plan of 1 or 3 months),
+ * which 1-hour daily slots are free on every Monday–Saturday of the period, per court.
+ * Before booking opens (3 days before the month) no slots are offered.
+ */
+export async function getMonthlyAvailability(input: { months: number; sportSlug?: string; courtId?: string; courtSlug?: string }) {
+  if (!isMonthlyPlan(input.months)) throw new DomainError("Monthly plans are for 1 or 3 months.");
+  const settings = await getBookingSettings();
+  const { today } = bookingWindow(settings);
+  const window = upcomingMonthlyWindow(today);
+  const { startDate, endDate } = rentalPeriod(window.startDate, input.months);
+  const rows = await loadCourts(db, input);
+  const period = window.isOpen ? await loadPeriod(db, startDate, endDate, rows.map((r) => r.court.id)) : { bookings: [], blocks: [] };
+  const grid = computeAvailability({
+    date: startDate,
+    duration: MONTHLY_SLOT_MINUTES as Duration,
+    hours: hoursOf(settings),
+    courts: rows.map(engineCourt),
+    bookings: period.bookings,
+    blocks: period.blocks,
+    nowMinute: null,
+  });
+  const byId = new Map(rows.map((r) => [r.court.id, r.court]));
+  return {
+    months: input.months,
+    period: { startDate, endDate, opensOn: window.opensOn, isOpen: window.isOpen, playingDays: rentalDays(startDate, endDate).length },
+    plans: MONTHLY_PLANS.map((p) => ({ months: p.months, label: p.label })),
+    hours: grid.hours,
+    courts: grid.courts.map((c) => {
+      const court = byId.get(c.courtId)!;
+      const price = monthlyPlanPrice(court, input.months);
+      const slots = window.isOpen && price !== null ? c.slots.map((s) => ({ ...s, price })) : [];
+      return {
+        ...c,
+        price,
+        planPrices: Object.fromEntries(MONTHLY_PLANS.map((p) => [p.months, monthlyPlanPrice(court, p.months)])) as Record<number, number | null>,
+        slots,
+        availableCount: slots.filter((s) => s.state === "AVAILABLE").length,
+      };
+    }),
+  };
+}
+
+export type MonthlyAvailability = Awaited<ReturnType<typeof getMonthlyAvailability>>;
 
 export type CourtSnapshot = {
   courtId: string;
@@ -194,7 +285,7 @@ export async function expireStaleHolds(conn: DbOrTx, scope: { courtId?: string; 
         inArray(bookings.status, ["PENDING", "PAYMENT_INITIATED"]),
         lt(bookings.holdExpiresAt, new Date()),
         scope.courtId ? eq(bookings.courtId, scope.courtId) : undefined,
-        scope.date ? eq(bookings.date, scope.date) : undefined,
+        scope.date ? occupiesDate(scope.date) : undefined,
       ),
     )
     .returning({ id: bookings.id, code: bookings.code });
@@ -285,6 +376,7 @@ export async function createBookingHold(input: CreateHoldInput): Promise<Booking
             customerPhone: input.customer.phone,
             customerEmail: input.customer.email,
             date: input.date,
+            endDate: input.date,
             startMinute: input.startMinute,
             endMinute,
             subtotal: price,
@@ -309,6 +401,105 @@ export async function createBookingHold(input: CreateHoldInput): Promise<Booking
       const rule = bookingRuleViolation(err);
       if (rule) throw new DomainError(rule, "RULE_VIOLATION", 422);
       // Extremely unlikely booking-code collision: retry with a fresh code.
+      if (isUniqueViolation(err) && attempt < 2) continue;
+      throw err;
+    }
+  }
+  throw new DomainError("We couldn't reserve that slot. Please try again.");
+}
+
+export type CreateMonthlyHoldInput = {
+  courtId: string;
+  /** The 1st of the rental's first month (YYYY-MM-DD). */
+  startDate: string;
+  months: number;
+  startMinute: number;
+  customer: { name: string; phone: string; email: string };
+  notes?: string | null;
+};
+
+/**
+ * Reserves a monthly rental — the same 1-hour slot every Monday–Saturday of 1 or 3 calendar
+ * months — as an unpaid PENDING hold, paid through the same Razorpay checkout as hourly
+ * bookings. The opening rule (3 days before the month), the price (the court's rate card) and
+ * the period are decided here; the browser only chooses the court, plan and start time. The
+ * court row lock serialises concurrent requests and the EXCLUDE constraint backs up the
+ * conflict check against every hourly and monthly booking on those days.
+ */
+export async function createMonthlyHold(input: CreateMonthlyHoldInput): Promise<Booking & { courtName: string; sportName: string }> {
+  if (!isMonthlyPlan(input.months)) throw new DomainError("Monthly plans are for 1 or 3 months.");
+  const settings = await getBookingSettings();
+  const { today } = bookingWindow(settings);
+  const startError = monthlyStartError(input.startDate, today);
+  if (startError) throw new DomainError(startError, "RULE_VIOLATION", 422);
+  const { startDate, endDate } = rentalPeriod(input.startDate, input.months);
+  const endMinute = input.startMinute + MONTHLY_SLOT_MINUTES;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await db.transaction(async (tx) => {
+        const { court, sport } = await lockCourt(tx, input.courtId);
+        if (court.status === "INACTIVE" || !sport.isActive) throw new DomainError("That court isn't available for booking.", "NOT_FOUND", 404);
+        if (court.status === "MAINTENANCE") throw new DomainError(`${court.name} is closed for maintenance.`, "SLOT_UNAVAILABLE", 409);
+        const violation = checkSlotRules(input.startMinute, MONTHLY_SLOT_MINUTES, hoursOf(settings));
+        if (violation) throw new DomainError(violation.message, "RULE_VIOLATION", 422);
+
+        // The amount charged: the court's rate-card plan price (never the browser's).
+        const price = monthlyPlanPrice(court, input.months);
+        if (price === null || price < 100) throw new DomainError(`${court.name} doesn't offer a ${input.months}-month plan.`, "RULE_VIOLATION", 422);
+
+        await expireStaleHolds(tx, { courtId: court.id });
+        const period = await loadPeriod(tx, startDate, endDate, [court.id]);
+        const block = period.blocks.find((b) => b.startMinute === null || b.endMinute === null || rangesOverlap(input.startMinute, endMinute, b.startMinute, b.endMinute));
+        if (block) {
+          throw new DomainError(`${court.name} is closed for part of this period at that time${block.reason ? ` (${block.reason})` : ""}. Please choose another time.`, "SLOT_UNAVAILABLE", 409);
+        }
+        const clash = period.bookings.find((b) => rangesOverlap(input.startMinute, endMinute, b.startMinute, b.endMinute));
+        if (clash) {
+          const on = clash.kind === "MONTHLY" ? "by another monthly rental" : `on ${formatDate(clash.date, "long")}`;
+          throw new DomainError(`That time is already booked ${on}, so it can't be reserved for the whole period. Please choose another time.`, "SLOT_UNAVAILABLE", 409);
+        }
+
+        const [booking] = await tx
+          .insert(bookings)
+          .values({
+            code: randomCode("SP"),
+            kind: "MONTHLY",
+            planMonths: input.months,
+            sportId: court.sportId,
+            courtId: court.id,
+            customerName: input.customer.name,
+            customerPhone: input.customer.phone,
+            customerEmail: input.customer.email,
+            date: startDate,
+            endDate,
+            startMinute: input.startMinute,
+            endMinute,
+            subtotal: price,
+            discount: 0,
+            total: price,
+            status: "PENDING",
+            source: "ONLINE",
+            notes: input.notes || null,
+            holdExpiresAt: new Date(Date.now() + settings.holdMinutes * 60_000),
+          })
+          .returning();
+        const what = `${court.name} · ${formatPeriod(startDate, endDate)} · ${formatTimeRange(input.startMinute, endMinute)} Mon–Sat`;
+        await tx.insert(bookingEvents).values({ bookingId: booking!.id, status: "PENDING", note: `Monthly slot held: ${what}` });
+        await audit(
+          null,
+          "booking.created",
+          "booking",
+          booking!.id,
+          { code: booking!.code, kind: "MONTHLY", court: court.name, period: formatPeriod(startDate, endDate), time: formatTimeRange(input.startMinute, endMinute), total: price, customer: input.customer.name },
+          tx,
+        );
+        return { ...booking!, courtName: court.name, sportName: sport.name };
+      });
+    } catch (err) {
+      if (isExclusionViolation(err)) throw new DomainError("Sorry, that time was just booked by someone else for part of this period. Please pick another time.", "SLOT_UNAVAILABLE", 409);
+      const rule = bookingRuleViolation(err);
+      if (rule) throw new DomainError(rule, "RULE_VIOLATION", 422);
       if (isUniqueViolation(err) && attempt < 2) continue;
       throw err;
     }

@@ -1,5 +1,5 @@
 import "server-only";
-import { desc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/server/db";
 import { bookings, courts, payments, sports } from "@/server/db/schema";
 import { verifyBookingAccess } from "@/server/security";
@@ -17,9 +17,24 @@ export type PublicCourt = RateCardCourt & {
   next: { date: string; startMinute: number } | null;
 };
 
-/** Everything the home page needs: the courts (rate card + live availability), booking window and hours. */
+export type PublicSport = { slug: string; name: string; tagline: string | null; description: string | null; courtCount: number };
+
+/**
+ * Everything the home page needs: the sports and courts (rate card + live availability), the
+ * booking window and hours. Sports come from the database, so adding one in the database adds
+ * it to the site — nothing assumes a fixed number of sports.
+ */
 export async function getHomeData() {
-  const [rows, snapshots, settings] = await Promise.all([loadCourts(db), getCourtSnapshots(), getBookingSettings()]);
+  const [rows, snapshots, settings, sportRows] = await Promise.all([
+    loadCourts(db),
+    getCourtSnapshots(),
+    getBookingSettings(),
+    db
+      .select({ slug: sports.slug, name: sports.name, tagline: sports.tagline, description: sports.description })
+      .from(sports)
+      .where(eq(sports.isActive, true))
+      .orderBy(asc(sports.sortOrder), asc(sports.name)),
+  ]);
   const courtList: PublicCourt[] = rows.map(({ court, sport }) => {
     const snap = snapshots.get(court.id);
     const monthly: MonthlyPrices = {
@@ -44,7 +59,11 @@ export async function getHomeData() {
       next: snap?.next ?? null,
     };
   });
+  const sportList: PublicSport[] = sportRows
+    .map((s) => ({ ...s, courtCount: courtList.filter((c) => c.sport.slug === s.slug).length }))
+    .filter((s) => s.courtCount > 0);
   return {
+    sports: sportList,
     courts: courtList,
     window: bookingWindow(settings),
     holdMinutes: settings.holdMinutes,

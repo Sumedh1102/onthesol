@@ -6,10 +6,10 @@ import { CourtListing } from "@/components/home/court-listing";
 import { RentalPricing } from "@/components/home/rental-pricing";
 import { SectionHeading } from "@/components/home/section-heading";
 import { SportsHero } from "@/components/home/sports-hero";
+import { PlayCta } from "@/components/home/play-cta";
 import { SportsOverview } from "@/components/home/sports-overview";
 import { isPlaceholder, site } from "@/content/site";
-import { SPORT_SLUGS } from "@/lib/booking/rules";
-import { courtDisplayName, lowestHourlyBySport, tariffRows } from "@/lib/pricing";
+import { courtDisplayName, tariffRows } from "@/lib/pricing";
 import { getHomeData } from "@/server/queries/public";
 
 // Live availability on every request.
@@ -40,7 +40,7 @@ function structuredData(data: Awaited<ReturnType<typeof getHomeData>>) {
     description: site.description,
     url: site.url,
     image: `${site.url}/opengraph-image.jpg`,
-    sport: ["Badminton", "Pickleball", "Basketball"],
+    sport: data.sports.map((s) => s.name),
     ...(isPlaceholder(site.contact.phone) ? {} : { telephone: site.contact.phones.map((p) => p.replace(/\s/g, "")) }),
     openingHoursSpecification: site.openingHours.map((h) => ({ "@type": "OpeningHoursSpecification", dayOfWeek: h.days, opens: h.opens, closes: h.closes })),
     ...(isPlaceholder(site.contact.email) ? {} : { email: site.contact.email }),
@@ -51,43 +51,45 @@ function structuredData(data: Awaited<ReturnType<typeof getHomeData>>) {
 }
 
 export default async function HomePage({ searchParams }: PageProps<"/">) {
-  const { court, sport } = await searchParams;
+  const { court, sport, type } = await searchParams;
   const data = await getHomeData();
   const initialCourt = typeof court === "string" ? court : null;
-  const initialSport = typeof sport === "string" && (SPORT_SLUGS as readonly string[]).includes(sport) ? sport : null;
+  const initialSport = typeof sport === "string" && data.sports.some((s) => s.slug === sport) ? sport : null;
+  const initialType = type === "monthly" ? "monthly" : "hourly";
   const jsonLd = JSON.stringify(structuredData(data)).replace(/</g, "\\u003c");
 
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
-      <SportsHero fromPrices={lowestHourlyBySport(data.courts)} hours={data.hours} />
-      <SportsOverview courts={data.courts} />
+      <SportsHero sports={data.sports} hours={data.hours} />
+      <SportsOverview sports={data.sports} courts={data.courts} />
 
-      <section id="courts" aria-labelledby="courts-title" className="scroll-mt-16 bg-ink-2 py-20 sm:py-24">
+      <section id="courts" aria-labelledby="courts-title" className="scroll-mt-16 bg-white py-20 sm:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <SectionHeading
             id="courts-title"
-            eyebrow="The courts"
-            title="Pick your court."
+            eyebrow="Our courts"
+            title="Pick Your Court"
             intro="Availability below is live — straight from the booking system. Choose a court to start booking."
           />
           <div className="mt-10">
             <CourtListing courts={data.courts} today={data.window.today} />
           </div>
-          <p className="mt-6 text-xs text-ink-subtle">Court images are illustrative 3D renders.</p>
+          <p className="mt-6 text-center text-xs text-subtle">Court images are illustrative 3D renders.</p>
         </div>
       </section>
 
       <RentalPricing courts={data.courts} />
       <AboutSection />
+      <PlayCta />
 
-      <section id="book" aria-labelledby="book-title" className="scroll-mt-16 bg-ink-2 py-20 sm:py-24">
+      <section id="book" aria-labelledby="book-title" className="scroll-mt-16 bg-paper py-20 sm:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <SectionHeading
             id="book-title"
             eyebrow="Book a court"
-            title="Find your slot."
-            intro="Choose a sport, court, date and time. You'll pay securely with Razorpay, and your court is confirmed the moment the payment is verified."
+            title="Find Your Slot"
+            intro="Book by the hour, or reserve the same slot every week for a month or three. You'll pay securely with Razorpay, and your court is confirmed the moment the payment is verified."
             className="mb-12"
           />
           <BookingWizard
@@ -99,6 +101,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
             paymentsEnabled={data.paymentsEnabled}
             initialCourtSlug={initialCourt}
             initialSportSlug={initialSport}
+            initialType={initialType}
           />
         </div>
       </section>

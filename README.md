@@ -21,16 +21,21 @@ Razorpay**. (The repository and package keep their original technical name, `sma
 
 ## What it does
 
-**Public site** (`/`) — black and white with a neon-green accent (`#B7FF00`), in the layout of
-the original court-booking site: a full-height hero with the three sports side by side, one row
-per sport (badminton surfaces, pickleball paddle/ball note), live court availability, the full
+**Public site** (`/`) — forest green, sun orange and warm cream: a "Sol to Success" hero with
+the main actions and a feature strip, a card per sport (sports come from the database, so the
+site never assumes a fixed number), live court availability, the full
 **court rental rates** section (hourly and monthly, from the database — a table on desktop, cards
 on phones), about the academy with its coaching credentials, the booking flow, contact details,
 and policy pages. No account is needed to book.
 
-**Booking flow** — sport → court (with surface, live availability and prices) → date → 1 or
-2 hours → time slot → name, email, mobile → summary → pay with Razorpay → confirmation page with
-reference, calendar file and print view. Any "Book now" on the page pre-selects its sport or
+**Booking flow** — booking type (hourly or monthly) → sport → court (with surface, live
+availability and prices) → hourly: date → 1 or 2 hours → time slot; monthly: 1 or 3-month plan →
+the upcoming calendar month → a daily 1-hour slot (Monday–Saturday, free on every playing day) →
+name, email, mobile → summary → pay with Razorpay → confirmation page with reference, calendar
+file and print view. Monthly booking for a month opens 3 days before it begins (Asia/Kolkata); a
+2-hour booking reserves both hours, so the next booking can start when it ends. Hourly and
+monthly bookings can never overlap (checked by the service and by a PostgreSQL EXCLUDE
+constraint). Any "Book now" on the page pre-selects its sport or
 court (`/?sport=pickleball#book`, `/?court=badminton-court-1#book`). Booked, held, blocked and
 past slots are shown with their reason.
 

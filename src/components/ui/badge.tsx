@@ -22,7 +22,7 @@ export function Badge({ tone = "neutral", children, className }: { tone?: BadgeT
   );
 }
 
-/** Availability dot: neon when a court has free time, grey otherwise. */
+/** Availability dot: green when a court has free time, grey otherwise. */
 export function LiveDot({ live, className }: { live: boolean; className?: string }) {
-  return <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", live ? "bg-neon" : "bg-ink-line-strong", className)} />;
+  return <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", live ? "bg-success" : "bg-line-strong", className)} />;
 }

@@ -27,10 +27,10 @@ export function DateSelector({ value, onChange, today, lastDate }: { value: stri
       <div className="mb-3 flex items-center justify-between">
         <p className="text-sm font-semibold">{formatDate(value, "long")}</p>
         <div className="hidden gap-1 sm:flex">
-          <button type="button" onClick={() => page(-1)} aria-label="Earlier dates" className="grid size-9 place-items-center rounded-full border border-ink-line-strong text-white transition-colors hover:border-white">
+          <button type="button" onClick={() => page(-1)} aria-label="Earlier dates" className="grid size-9 place-items-center rounded-full border border-line-strong bg-white text-ink transition-colors hover:border-ink">
             <ChevronLeft className="size-4" />
           </button>
-          <button type="button" onClick={() => page(1)} aria-label="Later dates" className="grid size-9 place-items-center rounded-full border border-ink-line-strong text-white transition-colors hover:border-white">
+          <button type="button" onClick={() => page(1)} aria-label="Later dates" className="grid size-9 place-items-center rounded-full border border-line-strong bg-white text-ink transition-colors hover:border-ink">
             <ChevronRight className="size-4" />
           </button>
         </div>
@@ -50,12 +50,12 @@ export function DateSelector({ value, onChange, today, lastDate }: { value: stri
               onClick={() => onChange(d)}
               className={cn(
                 "flex w-[4.25rem] shrink-0 snap-start flex-col items-center rounded-[var(--radius-control)] border py-2.5 transition-[background-color,border-color,color] duration-200",
-                selected ? "border-white bg-white text-ink" : "border-ink-line bg-ink-3 text-white hover:border-ink-line-strong",
+                selected ? "border-ink bg-ink text-white shadow-[var(--shadow-card)]" : "border-line bg-white text-ink hover:border-ink/40",
               )}
             >
-              <span className={cn("text-[0.68rem] font-semibold tracking-[0.12em] uppercase", selected ? "text-ink/60" : "text-ink-subtle")}>{label}</span>
-              <span className="display mt-1 text-[1.65rem] leading-none">{p.day}</span>
-              <span className={cn("mt-1 text-[0.7rem] font-medium", selected ? "text-ink/70" : "text-ink-muted")}>{p.month}</span>
+              <span className={cn("text-[0.68rem] font-semibold tracking-[0.12em] uppercase", selected ? "text-neon" : "text-subtle")}>{label}</span>
+              <span className="display mt-1 text-[1.5rem] leading-none">{p.day}</span>
+              <span className={cn("mt-1 text-[0.7rem] font-medium", selected ? "text-white/75" : "text-muted")}>{p.month}</span>
             </button>
           );
         })}

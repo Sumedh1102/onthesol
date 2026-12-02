@@ -1,68 +1,76 @@
 import { ArrowRight, CalendarRange, LayoutGrid, Layers, ShieldCheck } from "lucide-react";
 import Image from "next/image";
 import facilityHall from "@/assets/images/facility-hall.webp";
+import { Wordmark } from "@/components/brand/wordmark";
 import { buttonClass } from "@/components/ui/button";
 import { site } from "@/content/site";
 import { enquiryHref } from "./rental-pricing";
 
 /** Only what the rate card states or the booking system does — no invented amenities. */
 const HIGHLIGHTS = [
-  { icon: LayoutGrid, title: "Three sports, one academy", body: "Badminton, pickleball and basketball courts in one place — bring the whole group." },
-  { icon: Layers, title: "Two badminton surfaces", body: "Play on a 5 mm green mat on Court 1 or a 2.5 mm wooden finish on Court 2." },
-  { icon: CalendarRange, title: "Hourly or monthly", body: "Book one or two hours online, or take a 1, 3, 6 or 12-month plan (Monday to Saturday)." },
-  { icon: ShieldCheck, title: "Live, secure booking", body: "See which slots are free right now and pay with Razorpay. Your court is confirmed once the payment is verified." },
+  { icon: LayoutGrid, title: "Multiple sports", body: "Badminton, pickleball, basketball and more — bring the whole group to one academy." },
+  { icon: Layers, title: "Two badminton surfaces", body: "A 5 mm green mat on Court 1 or a 2.5 mm wooden finish on Court 2." },
+  { icon: CalendarRange, title: "Hourly or monthly", body: "Book one or two hours, or rent your slot Monday to Saturday for 1 or 3 months." },
+  { icon: ShieldCheck, title: "Live, secure booking", body: "See free slots in real time and pay with Razorpay; confirmed once verified." },
 ];
 
 /**
- * About the academy, what sets it apart, and its coaching — as stated on the rate card: "All our
- * coaches are state certified and highly experienced in training players for states and
- * nationals." No coach names, certificates or results are shown; none have been provided.
+ * About the academy and its coaching — as stated on the rate card: "All our coaches are state
+ * certified and highly experienced in training players for states and nationals." No coach
+ * names, certificates or results are shown; none have been provided.
  */
 export function AboutSection() {
   return (
-    <section id="about" aria-labelledby="about-title" className="relative isolate scroll-mt-16 overflow-hidden bg-ink py-24 text-white sm:py-28">
-      <div aria-hidden className="absolute inset-0 -z-10">
-        <Image src={facilityHall} alt="" fill sizes="100vw" quality={70} placeholder="blur" className="object-cover opacity-50" />
-        <div className="absolute inset-0 bg-[linear-gradient(180deg,var(--color-ink)_0%,rgb(8_8_8/0.55)_35%,rgb(8_8_8/0.8)_70%,var(--color-ink)_100%)]" />
-      </div>
-
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid gap-8 lg:grid-cols-[1fr_1.1fr] lg:items-end">
-          <div>
-            <p className="eyebrow text-neon">About us</p>
-            <h2 id="about-title" className="display mt-4 text-[clamp(2.75rem,6.5vw,5rem)]">
-              Three sports.
-              <br />
-              One academy.
-            </h2>
+    <section id="about" aria-labelledby="about-title" className="relative scroll-mt-16 overflow-hidden bg-white">
+      <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+        {/* The hall, cut on a diagonal into the copy on wide screens. */}
+        <div className="relative isolate min-h-72 overflow-hidden bg-ink sm:min-h-96 lg:min-h-full lg:[clip-path:polygon(0_0,100%_0,88%_100%,0_100%)]">
+          <Image src={facilityHall} alt="The academy's indoor hall with courts under arena lights (illustration)" fill sizes="(min-width: 1024px) 50vw, 100vw" quality={70} placeholder="blur" className="-z-10 object-cover" />
+          <div aria-hidden className="absolute inset-0 -z-10 bg-[linear-gradient(135deg,rgb(8_40_30/0.75)_0%,rgb(8_40_30/0.25)_60%,rgb(8_40_30/0.55)_100%)]" />
+          <div className="absolute bottom-6 left-6 sm:bottom-10 sm:left-10">
+            <Wordmark size="lg" />
+            <p className="mt-3 text-sm font-semibold text-white/85">Sol to Success</p>
           </div>
-          <p className="max-w-xl text-base leading-relaxed text-white/80 sm:text-lg lg:justify-self-end">
-            {site.name} brings badminton, pickleball and basketball together in one place. Rent a court by the hour for a game with friends, take a monthly plan for
-            regular play, or train with our coaches.
-          </p>
         </div>
 
-        <ul className="mt-14 grid gap-px overflow-hidden rounded-[var(--radius-card)] border border-ink-line bg-ink-line sm:grid-cols-2 lg:grid-cols-4">
-          {HIGHLIGHTS.map(({ icon: Icon, title, body }) => (
-            <li key={title} className="bg-ink p-6 sm:p-7">
-              <Icon aria-hidden className="size-6 text-neon" strokeWidth={1.75} />
-              <h3 className="display mt-6 text-[1.55rem]">{title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-ink-muted">{body}</p>
-            </li>
-          ))}
-        </ul>
-
-        <div
-          id="coaching"
-          className="mt-6 flex scroll-mt-24 flex-col gap-4 rounded-[var(--radius-card)] border border-neon/30 bg-neon/[0.05] px-5 py-5 sm:px-6 md:flex-row md:items-center md:gap-6"
-        >
-          <h3 className="eyebrow shrink-0 text-neon">Coaching</h3>
-          <p className="flex-1 leading-relaxed text-white/85">
-            All our coaches are state certified and highly experienced in training players for state and national competitions.
+        <div className="relative px-4 py-16 sm:px-10 sm:py-20 lg:py-24 lg:pr-20 lg:pl-12">
+          {/* Orange accent on the right edge, as in the academy's signage. */}
+          <span aria-hidden className="absolute inset-y-0 right-0 hidden w-10 bg-neon [clip-path:polygon(70%_0,100%_0,100%_100%,0_100%)] lg:block" />
+          <p className="eyebrow text-neon-ink">About us</p>
+          <h2 id="about-title" className="display mt-3 text-[clamp(2rem,4.6vw,3.25rem)]">
+            Get to know
+            <br />
+            On The Sol
+          </h2>
+          <span aria-hidden className="accent-rule mt-5" />
+          <p className="mt-6 max-w-xl text-base leading-relaxed text-muted sm:text-lg">
+            {site.name} is a multi-sport academy built for players of every level. Rent a court by the hour for a game with friends, reserve a regular slot every month, or
+            train with our coaches.
           </p>
-          <a href={enquiryHref("Coaching enquiry")} className={buttonClass({ variant: "light", size: "md" }, "shrink-0 self-start md:self-auto")}>
-            Enquire about coaching <ArrowRight aria-hidden className="size-4" />
-          </a>
+
+          <ul className="mt-9 grid gap-3 sm:grid-cols-2">
+            {HIGHLIGHTS.map(({ icon: Icon, title, body }) => (
+              <li key={title} className="flex gap-3.5 rounded-xl border border-line bg-paper p-4">
+                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-sun-soft text-neon-ink">
+                  <Icon aria-hidden className="size-5" strokeWidth={1.8} />
+                </span>
+                <span>
+                  <h3 className="text-[0.95rem] font-bold">{title}</h3>
+                  <p className="mt-1 text-sm leading-relaxed text-muted">{body}</p>
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          <div id="coaching" className="mt-6 flex scroll-mt-24 flex-col gap-4 rounded-[var(--radius-card)] bg-ink px-5 py-5 text-white sm:px-6 md:flex-row md:items-center md:gap-6">
+            <div className="flex-1">
+              <h3 className="eyebrow text-neon">Coaching</h3>
+              <p className="mt-2 leading-relaxed text-white/85">All our coaches are state certified and highly experienced in training players for state and national competitions.</p>
+            </div>
+            <a href={enquiryHref("Coaching enquiry")} className={buttonClass({ variant: "light", size: "md" }, "shrink-0 self-start md:self-auto")}>
+              Enquire <ArrowRight aria-hidden className="size-4" />
+            </a>
+          </div>
         </div>
       </div>
     </section>

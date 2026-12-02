@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-/** Line glyphs for the three sports (lucide has no badminton or pickleball icons). */
+/** Line glyphs for the sports (lucide has no badminton or pickleball icons); a court outline for any other sport. */
 export function SportIcon({ sport, className }: { sport: string; className?: string }) {
   const common = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
   return (
@@ -18,11 +18,17 @@ export function SportIcon({ sport, className }: { sport: string; className?: str
           <circle cx="24" cy="9.2" r="0.5" fill="currentColor" />
           <circle cx="25.3" cy="10.8" r="0.5" fill="currentColor" />
         </g>
-      ) : (
+      ) : sport === "basketball" ? (
         <g {...common}>
           <circle cx="16" cy="16" r="11" />
           <path d="M5 16h22M16 5v22" />
           <path d="M8.2 8.2c3.6 3.6 3.6 12 0 15.6M23.8 8.2c-3.6 3.6-3.6 12 0 15.6" />
+        </g>
+      ) : (
+        <g {...common}>
+          <rect x="5" y="7" width="22" height="18" rx="1.5" />
+          <path d="M16 7v18M5 12h5v8H5M27 12h-5v8h5" />
+          <circle cx="16" cy="16" r="2.5" />
         </g>
       )}
     </svg>

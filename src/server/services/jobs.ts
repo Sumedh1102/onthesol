@@ -2,7 +2,8 @@ import "server-only";
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import { bookings, courts, rateLimits, sessions } from "@/server/db/schema";
-import { formatDate, formatTimeRange } from "@/lib/format";
+import { formatTimeRange } from "@/lib/format";
+import { bookingDateLabel, bookingTimeLabel } from "@/lib/booking/describe";
 import { site } from "@/content/site";
 import { sendEmail } from "@/server/email";
 import { bookingReceiptPath, reconcilePayments } from "@/server/payments/service";
@@ -43,7 +44,7 @@ export async function runScheduledJobs() {
       await sendEmail({
         to: b.customerEmail,
         subject: `Reminder · ${court} at ${formatTimeRange(b.startMinute, b.endMinute)}`,
-        text: `Hi ${b.customerName},\n\nThis is a reminder of your booking ${b.code}: ${court}, ${formatDate(b.date, "long")}, ${formatTimeRange(b.startMinute, b.endMinute)}.\n\nBooking details: ${site.url}${bookingReceiptPath(b.code)}\n\n${site.name}`,
+        text: `Hi ${b.customerName},\n\nThis is a reminder of your booking ${b.code}: ${court}, ${bookingDateLabel(b, "long")}, ${bookingTimeLabel(b)}.\n\nBooking details: ${site.url}${bookingReceiptPath(b.code)}\n\n${site.name}`,
       });
       result.bookingReminders++;
     }

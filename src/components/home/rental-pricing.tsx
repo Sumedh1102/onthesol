@@ -34,7 +34,7 @@ function RowLabel({ row }: { row: TariffRow }) {
       <span className="min-w-0">
         <span className="display block text-[1.45rem] leading-none">{row.sportName}</span>
         {row.courtLabel || row.surface ? <span className="mt-1.5 block text-sm font-semibold">{[row.courtLabel, row.surface].filter(Boolean).join(" – ")}</span> : null}
-        {row.sportSlug === "pickleball" ? <span className="mt-1 block text-xs text-ink-muted">Paddle included · ball purchased separately</span> : null}
+        {row.sportSlug === "pickleball" ? <span className="mt-1 block text-xs text-muted">Paddle included · ball purchased separately</span> : null}
       </span>
     </span>
   );
@@ -50,16 +50,16 @@ function bookTarget(row: TariffRow) {
 /** Desktop: one aligned table with hourly and monthly column groups. */
 function PricingTable({ rows }: { rows: TariffRow[] }) {
   return (
-    <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-ink-line lg:block">
+    <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-line bg-white shadow-[var(--shadow-card)] lg:block">
       <table className="w-full border-collapse text-left">
         <caption className="sr-only">Court rental prices in Indian rupees: hourly rental (1 or 2 hours) and monthly rental plans (Monday to Saturday)</caption>
         <colgroup>
           <col className="w-[28%]" />
-          <col span={2} className="bg-white/[0.035]" />
+          <col span={2} className="bg-paper/70" />
           <col span={4} />
           <col className="w-[9rem]" />
         </colgroup>
-        <thead className="bg-ink-2">
+        <thead className="bg-ink text-white">
           <tr>
             <th scope="col" rowSpan={2} className="eyebrow px-6 py-4 align-bottom text-ink-subtle">
               Sport / court
@@ -70,7 +70,7 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
             </th>
             <th scope="colgroup" colSpan={4} className="border-l border-ink-line px-4 pt-4 pb-1 text-center">
               <span className="eyebrow">Monthly rental</span>
-              <span className="block text-[0.7rem] text-ink-subtle">Monday – Saturday · enquire</span>
+              <span className="block text-[0.7rem] text-ink-subtle">Monday – Saturday · 1 &amp; 3 months online</span>
             </th>
             <th scope="col" rowSpan={2} className="border-l border-ink-line px-4">
               <span className="sr-only">Book</span>
@@ -89,7 +89,7 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-ink-line border-t border-ink-line">
+        <tbody className="divide-y divide-line">
           {rows.map((row) => {
             const target = bookTarget(row);
             const saving = twoHourSaving(row);
@@ -99,26 +99,26 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
                 <th scope="row" className="px-6 py-5 font-normal">
                   <RowLabel row={row} />
                 </th>
-                <td className="border-l border-ink-line px-4 py-5 text-center">
+                <td className="border-l border-line px-4 py-5 text-center">
                   <span className="tabular text-xl font-bold">{formatMoney(row.price1h)}</span>
                 </td>
                 <td className="px-4 py-5 text-center">
                   <span className="tabular block text-xl font-bold">{formatMoney(row.price2h)}</span>
-                  {saving > 0 ? <span className="mt-1 block text-[0.7rem] font-bold text-neon">Save {formatMoney(saving)}</span> : null}
+                  {saving > 0 ? <span className="mt-1 block text-[0.7rem] font-bold text-neon-ink">Save {formatMoney(saving)}</span> : null}
                 </td>
                 {MONTHLY_TERMS.map((t, i) => (
-                  <td key={t.key} className={cn("px-4 py-5 text-center", i === 0 && "border-l border-ink-line")}>
-                    <span className="tabular text-[1.05rem] font-semibold text-white/90">{price(row.monthly[t.key])}</span>
-                    {planSavings[t.key] !== null ? <span className="mt-0.5 block text-[0.7rem] font-bold text-neon">Save {formatMoney(planSavings[t.key]!)}</span> : null}
+                  <td key={t.key} className={cn("px-4 py-5 text-center", i === 0 && "border-l border-line")}>
+                    <span className="tabular text-[1.05rem] font-semibold text-ink">{price(row.monthly[t.key])}</span>
+                    {planSavings[t.key] !== null ? <span className="mt-0.5 block text-[0.7rem] font-bold text-neon-ink">Save {formatMoney(planSavings[t.key]!)}</span> : null}
                   </td>
                 ))}
-                <td className="border-l border-ink-line px-4 py-5 text-center">
+                <td className="border-l border-line px-4 py-5 text-center">
                   {target ? (
-                    <BookLink {...target} className={buttonClass({ variant: "light", size: "sm" })} aria-label={`Book ${rowName(row)}`}>
+                    <BookLink {...target} className={buttonClass({ variant: "dark", size: "sm" })} aria-label={`Book ${rowName(row)}`}>
                       Book <ArrowRight aria-hidden className="size-3.5" />
                     </BookLink>
                   ) : (
-                    <span className="text-xs text-ink-subtle">Unavailable</span>
+                    <span className="text-xs text-subtle">Unavailable</span>
                   )}
                 </td>
               </tr>
@@ -139,43 +139,43 @@ function PricingCards({ rows }: { rows: TariffRow[] }) {
         const saving = twoHourSaving(row);
         const planSavings = monthlySavings(row.monthly);
         return (
-          <li key={row.key} className="flex flex-col rounded-[var(--radius-card)] border border-ink-line bg-ink-3">
-            <div className="border-b border-ink-line p-5">
+          <li key={row.key} className="flex flex-col card">
+            <div className="border-b border-line p-5">
               <RowLabel row={row} />
             </div>
-            <dl className="grid grid-cols-2 divide-x divide-ink-line border-b border-ink-line">
+            <dl className="grid grid-cols-2 divide-x divide-line border-b border-line">
               {HOURLY_TERMS.map((t) => (
                 <div key={t.key} className="px-5 py-4">
-                  <dt className="eyebrow text-[0.66rem] text-ink-subtle">{t.label}</dt>
+                  <dt className="eyebrow text-[0.66rem] text-subtle">{t.label}</dt>
                   <dd className="tabular mt-1 text-2xl font-bold">{formatMoney(row[t.key])}</dd>
-                  {t.key === "price2h" && saving > 0 ? <dd className="mt-0.5 text-xs font-bold text-neon">Save {formatMoney(saving)}</dd> : null}
+                  {t.key === "price2h" && saving > 0 ? <dd className="mt-0.5 text-xs font-bold text-neon-ink">Save {formatMoney(saving)}</dd> : null}
                 </div>
               ))}
             </dl>
             <div className="px-5 pt-4 pb-5">
-              <p className="eyebrow text-[0.66rem] text-ink-subtle">Monthly · Mon – Sat</p>
+              <p className="eyebrow text-[0.66rem] text-subtle">Monthly · Mon – Sat</p>
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
                 {MONTHLY_TERMS.map((t) => (
-                  <div key={t.key} className="flex items-baseline justify-between gap-2 border-b border-ink-line pb-2">
-                    <dt className="text-[0.74rem] whitespace-nowrap text-ink-muted">{t.label}</dt>
+                  <div key={t.key} className="flex items-baseline justify-between gap-2 border-b border-line pb-2">
+                    <dt className="text-[0.74rem] whitespace-nowrap text-muted">{t.label}</dt>
                     <dd className="text-right whitespace-nowrap">
                       <span className="tabular block text-[0.92rem] leading-tight font-bold">{price(row.monthly[t.key])}</span>
-                      {planSavings[t.key] !== null ? <span className="block text-[0.7rem] leading-tight font-bold text-neon">Save {formatMoney(planSavings[t.key]!)}</span> : null}
+                      {planSavings[t.key] !== null ? <span className="block text-[0.7rem] leading-tight font-bold text-neon-ink">Save {formatMoney(planSavings[t.key]!)}</span> : null}
                     </dd>
                   </div>
                 ))}
               </dl>
             </div>
             <div className="mt-auto grid grid-cols-2 gap-2.5 px-5 pb-5">
-              <a href={enquiryHref(`Monthly rental enquiry: ${rowName(row)}`)} className={buttonClass({ variant: "ghostLight", size: "md" })}>
+              <a href={enquiryHref(`Monthly rental enquiry: ${rowName(row)}`)} className={buttonClass({ variant: "outline", size: "md" })}>
                 Enquire
               </a>
               {target ? (
-                <BookLink {...target} className={buttonClass({ variant: "light", size: "md" })} aria-label={`Book ${rowName(row)} by the hour`}>
+                <BookLink {...target} className={buttonClass({ variant: "dark", size: "md" })} aria-label={`Book ${rowName(row)} by the hour`}>
                   Book hourly <ArrowRight aria-hidden className="size-4" />
                 </BookLink>
               ) : (
-                <span className={buttonClass({ variant: "ghostLight", size: "md" }, "pointer-events-none opacity-50")}>Unavailable</span>
+                <span className={buttonClass({ variant: "outline", size: "md" }, "pointer-events-none opacity-50")}>Unavailable</span>
               )}
             </div>
           </li>
@@ -188,18 +188,13 @@ function PricingCards({ rows }: { rows: TariffRow[] }) {
 export function RentalPricing({ courts }: { courts: PublicCourt[] }) {
   const rows = tariffRows(courts);
   return (
-    <section id="pricing" aria-labelledby="pricing-title" className="scroll-mt-16 border-t border-ink-line bg-ink py-20 sm:py-24">
+    <section id="pricing" aria-labelledby="pricing-title" className="scroll-mt-16 bg-paper py-20 sm:py-24">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionHeading
           id="pricing-title"
           eyebrow="Court rentals"
-          title={
-            <>
-              Rental rates
-              <br />& plans.
-            </>
-          }
-          intro="Book a court by the hour online, or take a monthly plan for a regular slot. The same price applies at every time of day."
+          title="Court Rental Pricing"
+          intro="Book a court by the hour, or rent your regular slot for 1 or 3 months — both online. The same price applies at every time of day."
         />
 
         <div className="mt-12">
@@ -209,46 +204,51 @@ export function RentalPricing({ courts }: { courts: PublicCourt[] }) {
               <PricingCards rows={rows} />
             </>
           ) : (
-            <p className="rounded-[var(--radius-card)] border border-dashed border-ink-line p-8 text-center text-ink-muted">Prices will be published soon.</p>
+            <p className="rounded-[var(--radius-card)] border border-dashed border-line-strong p-8 text-center text-muted">Prices will be published soon.</p>
           )}
         </div>
-        <p className="mt-4 text-xs text-ink-subtle">All prices in Indian rupees. The two-hour price is a package price for two consecutive hours.</p>
+        <p className="mt-4 text-xs text-subtle">All prices in Indian rupees. The two-hour price is a package price for two consecutive hours.</p>
 
         {/* Hourly or monthly: what to do next. */}
-        <div className="mt-12 grid gap-px overflow-hidden rounded-[var(--radius-card)] border border-ink-line bg-ink-line md:grid-cols-2">
-          <div className="flex flex-col items-start bg-ink-2 p-6 sm:p-8">
+        <div className="mt-12 grid gap-5 md:grid-cols-2">
+          <div className="surface-dark flex flex-col items-start rounded-[var(--radius-card)] bg-ink p-6 text-white shadow-[var(--shadow-card)] sm:p-8">
             <p className="eyebrow text-neon">Hourly rental</p>
-            <h3 className="display mt-3 text-[2rem]">Book online in minutes</h3>
+            <h3 className="display mt-3 text-[1.75rem]">Book online in minutes</h3>
             <p className="mt-3 max-w-md text-sm leading-relaxed text-ink-muted">
               Choose a sport, court, date and a one- or two-hour slot, and pay securely with Razorpay. Your court is confirmed as soon as the payment is verified.
             </p>
-            <a href="#book" className={buttonClass({ variant: "primary", size: "lg" }, "mt-6")}>
-              Book a court <ArrowRight aria-hidden className="size-4" />
-            </a>
+            <BookLink type="hourly" className={buttonClass({ variant: "primary", size: "lg" }, "mt-6")}>
+              Book by the hour <ArrowRight aria-hidden className="size-4" />
+            </BookLink>
           </div>
-          <div className="flex flex-col items-start bg-ink-2 p-6 sm:p-8">
-            <p className="eyebrow text-neon">Monthly rental plans</p>
-            <h3 className="display mt-3 text-[2rem]">1, 3, 6 or 12 months</h3>
-            <p className="mt-3 max-w-md text-sm leading-relaxed text-ink-muted">
-              Regular slot, regular game. Monthly plans are valid Monday to Saturday and are arranged directly with the academy — get in touch to set one up.
+          <div className="card flex flex-col items-start p-6 sm:p-8">
+            <p className="eyebrow text-neon-ink">Monthly rental</p>
+            <h3 className="display mt-3 text-[1.75rem]">Your slot, every week</h3>
+            <p className="mt-3 max-w-md text-sm leading-relaxed text-muted">
+              Reserve the same hour every Monday to Saturday for 1 or 3 months and pay online. Booking for a month opens 3 days before it begins. For 6 or 12-month plans, get in touch.
             </p>
-            <a href={enquiryHref("Monthly court rental enquiry")} className={buttonClass({ variant: "ghostLight", size: "lg" }, "mt-6 h-auto min-h-13 py-3 text-center whitespace-normal")}>
-              Enquire about monthly plans
-            </a>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <BookLink type="monthly" className={buttonClass({ variant: "dark", size: "lg" })}>
+                Book monthly <ArrowRight aria-hidden className="size-4" />
+              </BookLink>
+              <a href={enquiryHref("Monthly court rental enquiry")} className={buttonClass({ variant: "outline", size: "lg" })}>
+                Enquire
+              </a>
+            </div>
           </div>
         </div>
 
         {/* Important notes from the rate card. */}
         <div className="mt-12">
-          <h3 className="eyebrow text-ink-subtle">Important notes</h3>
-          <ul className="mt-4 grid gap-x-8 gap-y-3 border-t border-ink-line pt-5 sm:grid-cols-2 lg:grid-cols-4">
+          <h3 className="eyebrow text-subtle">Important notes</h3>
+          <ul className="mt-4 grid gap-x-8 gap-y-3 border-t border-line pt-5 sm:grid-cols-2 lg:grid-cols-4">
             {RENTAL_NOTES.map((note, i) => (
               <li key={note.text} className="flex gap-3 text-sm leading-relaxed">
-                <span aria-hidden className="tabular font-semibold text-neon">
+                <span aria-hidden className="tabular font-semibold text-neon-ink">
                   {String(i + 1).padStart(2, "0")}
                 </span>
                 {"href" in note ? (
-                  <Link href={note.href} className="underline decoration-ink-line-strong underline-offset-4 transition-colors hover:decoration-neon">
+                  <Link href={note.href} className="underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-neon">
                     {note.text}
                   </Link>
                 ) : (

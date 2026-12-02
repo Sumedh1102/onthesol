@@ -5,7 +5,7 @@ import { auditLogs, bookingEvents, bookings, courtBlocks, courts, payments, spor
 import { hourMarks } from "@/lib/booking/rules";
 import { AUDIT_ACTIONS, AUDIT_MODULES } from "@/lib/audit";
 import { addDays, DEFAULT_TIMEZONE, isValidISODate, nowMinutesInTz, rangesOverlap } from "@/lib/time";
-import { bookingWindow } from "@/server/services/bookings";
+import { bookingWindow, occupiesDate } from "@/server/services/bookings";
 import { getBookingSettings, hoursOf } from "@/server/settings";
 
 export const PAGE_SIZE = 25;
@@ -38,11 +38,12 @@ export async function getOverview() {
   const confirmed = inArray(bookings.status, ["PAID", "CONFIRMED"]);
 
   const [[todayRow], [upcomingRow], [confirmed30], [pendingRow], [cancelled30], [revenue30], attention] = await Promise.all([
-    db.select({ n: count() }).from(bookings).where(and(confirmed, eq(bookings.date, today))),
+    // Playing today: hourly bookings for today and monthly rentals covering today (Mon–Sat).
+    db.select({ n: count() }).from(bookings).where(and(confirmed, occupiesDate(today))),
     db
       .select({ n: count() })
       .from(bookings)
-      .where(and(confirmed, or(gt(bookings.date, today), and(eq(bookings.date, today), gt(bookings.startMinute, nowMin))))),
+      .where(and(confirmed, eq(bookings.kind, "HOURLY"), or(gt(bookings.date, today), and(eq(bookings.date, today), gt(bookings.startMinute, nowMin))))),
     db.select({ n: count() }).from(bookings).where(and(confirmed, gte(bookings.confirmedAt, since))),
     db
       .select({ n: count() })
@@ -61,7 +62,16 @@ export async function getOverview() {
       .limit(10),
   ]);
 
-  const [todaySchedule, recent] = await Promise.all([getScheduleForDate(today), listBookings({ page: 1, pageSize: 8 })]);
+  const [todaySchedule, recent, monthly, unavailable] = await Promise.all([
+    getScheduleForDate(today),
+    listBookings({ page: 1, pageSize: 8 }),
+    listBookings({ page: 1, pageSize: 8, type: "monthly", status: "active", current: today }),
+    db
+      .select({ name: courts.name, slug: courts.slug, status: courts.status })
+      .from(courts)
+      .where(sql`${courts.status} <> 'ACTIVE'`)
+      .orderBy(asc(courts.sortOrder)),
+  ]);
   return {
     today,
     stats: {
@@ -76,6 +86,10 @@ export async function getOverview() {
     attention,
     schedule: todaySchedule,
     recent: recent.rows,
+    /** Monthly rentals running now or starting later (paid, or held for payment). */
+    monthly: monthly.rows,
+    monthlyCount: monthly.total,
+    unavailableCourts: unavailable,
   };
 }
 
@@ -85,7 +99,7 @@ export async function getOverview() {
 
 export type ScheduleCell =
   | { kind: "free" }
-  | { kind: "booking"; code: string; customer: string; status: BookingStatus; startMinute: number; endMinute: number }
+  | { kind: "booking"; code: string; customer: string; status: BookingStatus; startMinute: number; endMinute: number; monthly: boolean }
   | { kind: "block"; type: "MAINTENANCE" | "BLOCKED"; reason: string | null };
 
 /** Hour-by-hour grid (the booking hours) of every court on a date: bookings, holds and blocks. */
@@ -100,9 +114,9 @@ export async function getScheduleForDate(date: string, courtId?: string) {
   if (!ids.length) return { date, hours: [] as number[], courts: [] };
   const [dayBookings, dayBlocks] = await Promise.all([
     db
-      .select({ courtId: bookings.courtId, code: bookings.code, customer: bookings.customerName, status: bookings.status, startMinute: bookings.startMinute, endMinute: bookings.endMinute })
+      .select({ courtId: bookings.courtId, code: bookings.code, customer: bookings.customerName, status: bookings.status, startMinute: bookings.startMinute, endMinute: bookings.endMinute, bookingKind: bookings.kind })
       .from(bookings)
-      .where(and(eq(bookings.date, date), inArray(bookings.courtId, ids), occupying()))
+      .where(and(occupiesDate(date), inArray(bookings.courtId, ids), occupying()))
       .orderBy(asc(bookings.startMinute)),
     db
       .select()
@@ -126,7 +140,7 @@ export async function getScheduleForDate(date: string, courtId?: string) {
         const block = dayBlocks.find((b) => b.courtId === court.id && (b.startMinute === null || b.endMinute === null || rangesOverlap(h, h + 60, b.startMinute, b.endMinute)));
         if (block) return { kind: "block", type: block.type, reason: block.reason };
         const b = dayBookings.find((x) => x.courtId === court.id && rangesOverlap(h, h + 60, x.startMinute, x.endMinute));
-        if (b) return { kind: "booking", ...b };
+        if (b) return { kind: "booking", code: b.code, customer: b.customer, status: b.status, startMinute: b.startMinute, endMinute: b.endMinute, monthly: b.bookingKind === "MONTHLY" };
         return { kind: "free" };
       }),
     })),
@@ -137,13 +151,28 @@ export async function getScheduleForDate(date: string, courtId?: string) {
 /* Bookings                                                                  */
 /* ────────────────────────────────────────────────────────────────────────── */
 
-export type BookingFilters = { q?: string; status?: string; sport?: string; from?: string; to?: string; page?: number; pageSize?: number };
+export type BookingFilters = {
+  q?: string;
+  /** confirmed | pending | cancelled | expired | active (confirmed or pending) */
+  status?: string;
+  sport?: string;
+  /** hourly | monthly | monthly-1 | monthly-3 */
+  type?: string;
+  /** Bookings playing on or after `from` / on or before `to` (a monthly rental counts for its whole period). */
+  from?: string;
+  to?: string;
+  /** Only bookings that haven't finished by this date. */
+  current?: string;
+  page?: number;
+  pageSize?: number;
+};
 
 const STATUS_GROUPS: Record<string, BookingStatus[]> = {
   confirmed: ["PAID", "CONFIRMED"],
   pending: ["PENDING", "PAYMENT_INITIATED"],
   cancelled: ["CANCELLED", "REFUNDED"],
   expired: ["EXPIRED"],
+  active: ["PAID", "CONFIRMED", "PENDING", "PAYMENT_INITIATED"],
 };
 
 export async function listBookings(f: BookingFilters) {
@@ -165,8 +194,13 @@ export async function listBookings(f: BookingFilters) {
   }
   if (f.status && STATUS_GROUPS[f.status]) conds.push(inArray(bookings.status, STATUS_GROUPS[f.status]!));
   if (f.sport) conds.push(eq(sports.slug, f.sport));
-  if (f.from) conds.push(gte(bookings.date, f.from));
+  if (f.type === "hourly") conds.push(eq(bookings.kind, "HOURLY"));
+  else if (f.type === "monthly") conds.push(eq(bookings.kind, "MONTHLY"));
+  else if (f.type === "monthly-1" || f.type === "monthly-3") conds.push(and(eq(bookings.kind, "MONTHLY"), eq(bookings.planMonths, Number(f.type.slice(-1)))));
+  if (f.from) conds.push(gte(bookings.endDate, f.from));
   if (f.to) conds.push(lte(bookings.date, f.to));
+  if (f.current) conds.push(gte(bookings.endDate, f.current));
+  if (f.status === "active") conds.push(occupying());
   const where = and(...conds);
 
   const [rows, [total]] = await Promise.all([
@@ -178,6 +212,9 @@ export async function listBookings(f: BookingFilters) {
         customerPhone: bookings.customerPhone,
         customerEmail: bookings.customerEmail,
         date: bookings.date,
+        endDate: bookings.endDate,
+        kind: bookings.kind,
+        planMonths: bookings.planMonths,
         startMinute: bookings.startMinute,
         endMinute: bookings.endMinute,
         status: bookings.status,
@@ -194,7 +231,7 @@ export async function listBookings(f: BookingFilters) {
       .innerJoin(sports, eq(sports.id, bookings.sportId))
       .leftJoin(latestPayment, eq(latestPayment.bookingId, bookings.id))
       .where(where)
-      .orderBy(desc(bookings.createdAt))
+      .orderBy(...(f.current ? [asc(bookings.date), asc(bookings.startMinute)] : [desc(bookings.createdAt)]))
       .limit(pageSize)
       .offset((page - 1) * pageSize),
     db
@@ -204,6 +241,11 @@ export async function listBookings(f: BookingFilters) {
       .where(where),
   ]);
   return { rows, total: total?.n ?? 0, page, pageSize };
+}
+
+/** Every sport, for filters (sports come from the database; there is no fixed list). */
+export async function listSportsAdmin() {
+  return db.select({ slug: sports.slug, name: sports.name }).from(sports).orderBy(asc(sports.sortOrder), asc(sports.name));
 }
 
 export type BookingListRow = Awaited<ReturnType<typeof listBookings>>["rows"][number];
@@ -244,7 +286,7 @@ export async function listCourtsAdmin() {
   const upcoming = await db
     .select({ courtId: bookings.courtId, n: count() })
     .from(bookings)
-    .where(and(inArray(bookings.status, ["PAID", "CONFIRMED"]), gte(bookings.date, today), lte(bookings.date, addDays(today, 30))))
+    .where(and(inArray(bookings.status, ["PAID", "CONFIRMED"]), gte(bookings.endDate, today), lte(bookings.date, addDays(today, 30))))
     .groupBy(bookings.courtId);
   const activeBlocks = await db
     .select({ courtId: courtBlocks.courtId, n: count() })

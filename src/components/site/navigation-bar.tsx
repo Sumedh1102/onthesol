@@ -12,9 +12,9 @@ import { cn } from "@/lib/utils";
 export const NAV_LINKS = [
   { href: "/#top", id: "top", label: "Home" },
   { href: "/#sports", id: "sports", label: "Sports" },
-  { href: "/#courts", id: "courts", label: "Courts" },
-  { href: "/#pricing", id: "pricing", label: "Court Rentals" },
-  { href: "/#about", id: "about", label: "About Us" },
+  { href: "/#courts", id: "courts", label: "Our Courts" },
+  { href: "/#pricing", id: "pricing", label: "Pricing" },
+  { href: "/#about", id: "about", label: "About" },
   { href: "/#contact", id: "contact", label: "Contact" },
 ] as const;
 
@@ -49,8 +49,7 @@ function useActiveSection(enabled: boolean) {
 }
 
 /**
- * Site navigation. Transparent over the hero, solid black once the page scrolls (or always, on
- * pages without the hero). Below 1280px the links open in a full-screen menu: Escape or a link
+ * Site navigation: a solid forest-green bar, with a soft shadow once the page scrolls. Below 1280px the links open in a full-screen menu: Escape or a link
  * closes it, focus moves into it when it opens and back to the button when it closes.
  */
 export function NavigationBar() {
@@ -107,7 +106,8 @@ export function NavigationBar() {
     <header
       className={cn(
         "fixed inset-x-0 top-0 z-50 transition-[background-color,border-color] duration-300 print:hidden",
-        filled ? "border-b border-ink-line bg-ink" : "border-b border-transparent bg-transparent",
+        "bg-ink",
+        filled ? "shadow-[0_8px_24px_-12px_rgb(4_24_17/0.6)]" : "",
       )}
     >
       <nav aria-label="Main" className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:h-[4.5rem] sm:px-6 lg:px-8">
@@ -123,7 +123,10 @@ export function NavigationBar() {
                 <Link
                   href={l.href}
                   aria-current={current ? "location" : undefined}
-                  className={cn("rounded-full px-3.5 py-2 text-sm font-medium transition-colors", current ? "text-neon" : "text-ink-muted hover:text-white")}
+                  className={cn(
+                    "relative px-3.5 py-2 text-sm font-semibold transition-colors after:absolute after:inset-x-3.5 after:-bottom-0.5 after:h-0.5 after:origin-left after:rounded-full after:bg-neon after:transition-transform after:duration-300",
+                    current ? "text-white after:scale-x-100" : "text-white/75 after:scale-x-0 hover:text-white hover:after:scale-x-100",
+                  )}
                 >
                   {l.label}
                 </Link>
@@ -158,7 +161,7 @@ export function NavigationBar() {
                 href={l.href}
                 onClick={() => setOpen(false)}
                 aria-current={onHome && active === l.id ? "location" : undefined}
-                className="display block border-b border-ink-line py-4 text-[2.4rem] text-white transition-colors hover:text-neon aria-[current=location]:text-neon"
+                className="display block border-b border-ink-line py-4 text-[1.9rem] text-white transition-colors hover:text-neon aria-[current=location]:text-neon"
               >
                 {l.label}
               </Link>
