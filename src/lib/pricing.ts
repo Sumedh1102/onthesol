@@ -7,6 +7,7 @@
  * own prices get their own row ("Badminton · Court 1 – Green Mat (5 mm)").
  */
 import { SPORT_SLUGS } from "@/lib/booking/rules";
+import type { CourtStatusValue } from "@/lib/court-status";
 
 export const MONTHLY_TERMS = [
   { key: "monthlyPrice1m", months: 1, label: "1 Month" },
@@ -28,7 +29,7 @@ export type RateCardCourt = {
   slug: string;
   name: string;
   surface: string | null;
-  status: "ACTIVE" | "MAINTENANCE" | "INACTIVE";
+  status: CourtStatusValue;
   sport: { slug: string; name: string };
   price1h: number;
   price2h: number;
@@ -43,7 +44,7 @@ export type TariffRow = {
   /** "Court 1" when a sport's courts are priced differently, else null (the row is the sport). */
   courtLabel: string | null;
   surface: string | null;
-  courts: { id: string; slug: string; name: string; bookable: boolean }[];
+  courts: { id: string; slug: string; name: string; bookable: boolean; comingSoon: boolean }[];
   price1h: number;
   price2h: number;
   monthly: MonthlyPrices;
@@ -87,7 +88,7 @@ export function tariffRows(courts: RateCardCourt[]): TariffRow[] {
         sportName: first.sport.name,
         courtLabel: split ? group.map((c) => shortCourtName(c.name, c.sport.name)).join(" & ") : null,
         surface: first.surface,
-        courts: group.map((c) => ({ id: c.id, slug: c.slug, name: c.name, bookable: c.status === "ACTIVE" })),
+        courts: group.map((c) => ({ id: c.id, slug: c.slug, name: c.name, bookable: c.status === "ACTIVE", comingSoon: c.status === "COMING_SOON" })),
         price1h: first.price1h,
         price2h: first.price2h,
         monthly: { ...first.monthly },
@@ -101,7 +102,7 @@ export function tariffRows(courts: RateCardCourt[]): TariffRow[] {
 export function lowestHourlyBySport(courts: Pick<RateCardCourt, "status" | "sport" | "price1h">[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const c of courts) {
-    if (c.status === "INACTIVE") continue;
+    if (c.status !== "ACTIVE" && c.status !== "MAINTENANCE") continue;
     out[c.sport.slug] = Math.min(out[c.sport.slug] ?? Number.POSITIVE_INFINITY, c.price1h);
   }
   return out;

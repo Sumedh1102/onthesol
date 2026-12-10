@@ -5,6 +5,7 @@ import { BlockForm, CourtSettingsForm, DeleteBlockButton } from "@/components/ad
 import { PageHeader, Panel } from "@/components/admin/page-header";
 import { ScheduleGrid } from "@/components/admin/schedule-grid";
 import { Badge } from "@/components/ui/badge";
+import { COURT_STATUS_LABEL } from "@/lib/court-status";
 import { buttonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
@@ -35,7 +36,7 @@ export default async function AdminCourtPage({ params, searchParams }: PageProps
       <Link href="/admin/courts" className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-ink">
         <ArrowLeft className="size-4" /> Courts
       </Link>
-      <PageHeader eyebrow={sport.name} title={court.name} actions={<Badge tone={court.status === "ACTIVE" ? "success" : "warning"}>{court.status === "ACTIVE" ? "Active" : court.status === "MAINTENANCE" ? "Maintenance" : "Inactive"}</Badge>} />
+      <PageHeader eyebrow={sport.name} title={court.name} actions={<Badge tone={court.status === "ACTIVE" ? "success" : "warning"}>{COURT_STATUS_LABEL[court.status]}</Badge>} />
 
       <Panel
         title={formatDate(date, "long")}

@@ -4,6 +4,7 @@ import badminton2 from "@/assets/images/court-badminton-court-2.webp";
 import pickleball1 from "@/assets/images/court-pickleball-court-1.webp";
 import pickleball2 from "@/assets/images/court-pickleball-court-2.webp";
 import basketball1 from "@/assets/images/court-basketball-court-1.webp";
+import tableTennis from "@/assets/images/sport-table-tennis.webp";
 
 const BY_SLUG: Record<string, StaticImageData> = {
   "badminton-court-1": badminton1,
@@ -13,7 +14,7 @@ const BY_SLUG: Record<string, StaticImageData> = {
   "basketball-court-1": basketball1,
 };
 
-const BY_SPORT: Record<string, StaticImageData> = { badminton: badminton1, pickleball: pickleball1, basketball: basketball1 };
+const BY_SPORT: Record<string, StaticImageData> = { badminton: badminton1, pickleball: pickleball1, basketball: basketball1, "table-tennis": tableTennis };
 
 export function courtImage(courtSlug: string, sportSlug: string): StaticImageData {
   return BY_SLUG[courtSlug] ?? BY_SPORT[sportSlug] ?? badminton1;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PLAN_MONTHS } from "@/lib/booking/monthly";
 
 /** Shared input schemas (server actions and API routes; safe to import on the client). */
 
@@ -32,9 +33,14 @@ export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a valid d
 export const uuid = z.uuid();
 export const durationSchema = z.coerce.number().pipe(z.union([z.literal(60), z.literal(120)], { error: "Bookings are for one or two hours" }));
 
+/** Sport slugs come from the database (lowercase words and hyphens), not a fixed list. */
+export const sportSlugSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Unknown sport").max(60);
+
 /** What the booking form sends. Price, end time and status are always computed by the server. */
 export const bookingRequestSchema = z.object({
   courtId: uuid,
+  /** Optional: the sport the customer chose; the server checks the court belongs to it. */
+  sport: sportSlugSchema.optional(),
   date: isoDate,
   startMinute: z.number().int().min(0).max(1439),
   duration: durationSchema,
@@ -44,13 +50,19 @@ export const bookingRequestSchema = z.object({
   notes: optionalText(300),
 });
 
-/** A monthly rental request: court, plan and daily start time; period and price come from the server. */
+/** A rental plan length: 1, 3, 6 or 12 months (lib/booking/monthly.ts). */
+export const planMonthsSchema = z.coerce
+  .number()
+  .refine((m) => (PLAN_MONTHS as readonly number[]).includes(m), { error: "Rental plans are for 1, 3, 6 or 12 months" });
+
+/** A monthly / long-term rental request: court, plan and daily start time; period and price come from the server. */
 export const monthlyBookingRequestSchema = z.object({
   type: z.literal("monthly"),
   courtId: uuid,
+  sport: sportSlugSchema.optional(),
   /** The rental's first month, YYYY-MM-01. */
   startDate: isoDate,
-  months: z.coerce.number().pipe(z.union([z.literal(1), z.literal(3)], { error: "Monthly plans are for 1 or 3 months" })),
+  months: planMonthsSchema,
   startMinute: z.number().int().min(0).max(1439),
   name: nameSchema,
   email: emailSchema,
@@ -58,11 +70,9 @@ export const monthlyBookingRequestSchema = z.object({
   notes: optionalText(300),
 });
 
-/** Sport slugs come from the database (lowercase words and hyphens), not a fixed list. */
-export const sportSlugSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Unknown sport").max(60);
 
 export const monthlyAvailabilityQuerySchema = z.object({
-  months: z.coerce.number().pipe(z.union([z.literal(1), z.literal(3)], { error: "Monthly plans are for 1 or 3 months" })).default(1),
+  months: planMonthsSchema.default(1),
   court: z.string().max(80).optional(),
   sport: sportSlugSchema.optional(),
 });

@@ -70,7 +70,7 @@ function useCountdown(until: string | null) {
 function SummaryRows({ s, amount }: { s: CheckoutSelection; amount: number }) {
   const monthly = s.type === "monthly";
   const rows: [string, string][] = [
-    ["Booking type", monthly ? `Monthly rental · ${s.months} ${s.months === 1 ? "month" : "months"}` : "Hourly"],
+    ["Booking type", monthly ? `${(s.months ?? 1) >= 6 ? "Long-term" : "Monthly"} rental · ${s.months} ${s.months === 1 ? "month" : "months"}` : "Hourly"],
     ["Sport", s.sportName],
     ["Court", s.courtName],
     ...(s.courtSurface ? ([["Surface", s.courtSurface]] as [string, string][]) : []),
@@ -97,7 +97,7 @@ function SummaryRows({ s, amount }: { s: CheckoutSelection; amount: number }) {
           </div>
         ))}
         <div className="flex justify-between gap-4 px-4 py-2.5">
-          <dt className="text-muted">{monthly ? `Monthly rental · ${formatPeriod(s.date, s.endDate)}` : `Court rental · ${formatDuration(s.duration)}`}</dt>
+          <dt className="text-muted">{monthly ? `${s.months} ${s.months === 1 ? "month" : "months"} · ${formatPeriod(s.date, s.endDate)}` : `Court rental · ${formatDuration(s.duration)}`}</dt>
           <dd className="tabular text-right font-medium">{formatMoney(amount)}</dd>
         </div>
         <div className="flex items-baseline justify-between gap-4 bg-ink px-4 py-3 text-white">
@@ -229,8 +229,8 @@ export function CheckoutDialog({
         // Only the choices go to the server; it works out the period, price and hold itself.
         body: {
           ...(selection.type === "monthly"
-            ? { type: "monthly", courtId: selection.courtId, startDate: selection.date, months: selection.months, startMinute: selection.startMinute }
-            : { courtId: selection.courtId, date: selection.date, startMinute: selection.startMinute, duration: selection.duration }),
+            ? { type: "monthly", courtId: selection.courtId, sport: selection.sportSlug, startDate: selection.date, months: selection.months, startMinute: selection.startMinute }
+            : { courtId: selection.courtId, sport: selection.sportSlug, date: selection.date, startMinute: selection.startMinute, duration: selection.duration }),
           name: customer.name,
           email: customer.email,
           phone: customer.phone,
@@ -309,7 +309,7 @@ export function CheckoutDialog({
         step === "details" ? (
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm text-muted">
-              {selection.courtName} · {formatMinutes(selection.startMinute)}
+              {selection.courtName} · {formatTimeRange(selection.startMinute, selection.startMinute + selection.duration)}
               {selection.type === "monthly" ? ` · ${formatPeriod(selection.date, selection.endDate)}` : ""}
             </p>
             <Button type="submit" form="checkout-details" size="lg">

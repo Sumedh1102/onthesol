@@ -3,6 +3,7 @@ import { BookLink } from "@/components/booking/selection-context";
 import { Wordmark } from "@/components/brand/wordmark";
 import { mailHref, site, telHref } from "@/content/site";
 import { ContactValue } from "./contact-value";
+import { SocialLinks } from "./social-links";
 
 const POLICIES = [
   { href: "/terms", label: "Terms & conditions" },
@@ -19,8 +20,9 @@ export function SiteFooter() {
         <div className="grid gap-12 sm:grid-cols-2 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
           <div className="sm:col-span-2 md:col-span-1">
             <Wordmark />
-            <p className="mt-5 max-w-xs text-sm leading-relaxed text-ink-muted">{site.descriptor}. Book a court online, pay securely and play — or ask about monthly plans and coaching.</p>
+            <p className="mt-5 max-w-xs text-sm leading-relaxed text-ink-muted">{site.descriptor}. Book a court online, pay securely and play — by the hour or on a monthly plan — or ask about coaching.</p>
             <p className="mt-4 font-display text-lg font-black text-neon uppercase italic">{site.motto}</p>
+            <SocialLinks tone="light" className="mt-6" />
           </div>
 
           <div>
@@ -63,7 +65,7 @@ export function SiteFooter() {
                 </p>
               ))}
               <p>
-                <ContactValue value={site.contact.email} href={mailHref(site.contact.email)} className="break-all" />
+                <ContactValue value={site.contact.email} href={mailHref(site.contact.email)} className="break-all font-semibold text-white" />
               </p>
               {site.contact.addressLines.map((line) => (
                 <p key={line}>

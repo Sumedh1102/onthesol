@@ -6,8 +6,9 @@
  * - Bookings last one or two hours and start on the hour (the rate card has a one-hour and a
  *   two-hour price).
  * - Bookings lie within the booking hours. These are a setting (`booking` settings row,
- *   editable in /admin/courts), defaulting to 7:00 AM – 10:00 PM. The facility still has to
- *   confirm its hours before launch.
+ *   editable in /admin/courts), defaulting to 6:00 AM – 12:00 AM (midnight). Midnight is the
+ *   end of the booking day (minute 1440): the last 2-hour booking is 10 PM – 12 AM and the last
+ *   1-hour booking 11 PM – 12 AM. Bookings never cross midnight.
  * - There is no sport-specific closure. (An earlier demo closed badminton 5–7 PM for academy
  *   sessions; the facility hasn't confirmed that. Recurring closures are court blocks in
  *   /admin/courts.)
@@ -20,14 +21,18 @@ export const SLOT_STEP_MINUTES = 60;
 export const DURATIONS = [60, 120] as const;
 export type Duration = (typeof DURATIONS)[number];
 
-export const SPORT_SLUGS = ["badminton", "pickleball", "basketball"] as const;
+/** Display order of the known sports (sports themselves come from the database). */
+export const SPORT_SLUGS = ["badminton", "pickleball", "basketball", "table-tennis"] as const;
 export type SportSlug = (typeof SPORT_SLUGS)[number];
 
 /** The daily window in which courts can be booked (minutes from midnight, Asia/Kolkata). */
 export type BookingHours = { openMinute: number; closeMinute: number };
 
-/** 7:00 AM – 10:00 PM. To be confirmed by the facility before launch. */
-export const DEFAULT_BOOKING_HOURS: BookingHours = { openMinute: 7 * 60, closeMinute: 22 * 60 };
+/** Minute 1440: midnight at the end of the booking day. */
+export const END_OF_DAY = 24 * 60;
+
+/** 6:00 AM – 12:00 AM (midnight). The same defaults are in the rules trigger (drizzle/0008_operating_hours_plans.sql). */
+export const DEFAULT_BOOKING_HOURS: BookingHours = { openMinute: 6 * 60, closeMinute: END_OF_DAY };
 
 /**
  * Booking hours from a stored settings document, or the defaults when they are missing or
@@ -65,15 +70,21 @@ export function startTimes(duration: Duration, hours: BookingHours = DEFAULT_BOO
   return out;
 }
 
-/** The hour marks of a day's booking window, e.g. 7 AM … 9 PM for 7 AM – 10 PM. */
+/** The hour marks of a day's booking window, e.g. 6 AM … 11 PM for 6 AM – midnight. */
 export function hourMarks(hours: BookingHours = DEFAULT_BOOKING_HOURS): number[] {
   const out: number[] = [];
   for (let m = hours.openMinute; m < hours.closeMinute; m += 60) out.push(m);
   return out;
 }
 
+/** "6:00 AM – 12:00 AM (midnight)". */
 export function describeHours(hours: BookingHours): string {
-  return `${formatMinutes(hours.openMinute)} – ${formatMinutes(hours.closeMinute % (24 * 60))}`;
+  return `${formatMinutes(hours.openMinute)} – ${describeClosing(hours.closeMinute)}`;
+}
+
+/** Closing time in words; minute 1440 reads "12:00 AM (midnight)". */
+export function describeClosing(closeMinute: number): string {
+  return closeMinute === END_OF_DAY ? "12:00 AM (midnight)" : formatMinutes(closeMinute);
 }
 
 export type RuleViolation =
@@ -93,7 +104,7 @@ export function checkSlotRules(startMinute: number, duration: number, hours: Boo
   if (startMinute < hours.openMinute || endMinute > hours.closeMinute) {
     return {
       code: "OUTSIDE_HOURS",
-      message: `Courts can be booked between ${describeHours(hours).replace(" – ", " and ")}, and every booking must end by ${formatMinutes(hours.closeMinute % (24 * 60))}.`,
+      message: `Courts can be booked between ${formatMinutes(hours.openMinute)} and ${describeClosing(hours.closeMinute)}, and every booking must end by ${describeClosing(hours.closeMinute)}.`,
     };
   }
   if (startMinute % SLOT_STEP_MINUTES !== 0) {

@@ -1,104 +1,167 @@
 "use client";
 
 import { Check } from "lucide-react";
+import { useState } from "react";
 import type { Slot } from "@/lib/booking/engine";
-import { formatMinutes, formatMoney } from "@/lib/format";
+import { coveredHours, slotRows, type SlotRow } from "@/lib/booking/slots";
+import { formatDuration, formatMinutes, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const PERIODS = [
-  { label: "Morning", from: 0, to: 12 * 60 },
-  { label: "Afternoon", from: 12 * 60, to: 17 * 60 },
-  { label: "Evening", from: 17 * 60, to: 24 * 60 },
-];
+/** "1:00 PM – 2:00 PM"; the end of the day reads "12:00 AM". */
+const range = (start: number, end: number) => `${formatMinutes(start)} – ${formatMinutes(end)}`;
 
-const STATE_LABEL: Record<Slot["state"], string> = {
-  AVAILABLE: "Available",
-  BOOKED: "Booked",
-  HELD: "On hold",
-  MAINTENANCE: "Maintenance",
-  BLOCKED: "Unavailable",
-  PAST: "Started",
-};
+function rowNote(row: SlotRow, duration: number): string {
+  if (row.blockedBy === "NEXT_TAKEN") return "Next hour unavailable";
+  if (row.blockedBy === "PAST_CLOSING") return `${formatDuration(duration)} would run past closing`;
+  return row.label ?? "";
+}
 
 /**
- * Start times for the chosen court, date and duration. Only AVAILABLE slots can be selected;
- * every other state is shown (not hidden) with its reason, so the day reads at a glance.
+ * The day's slots as ONE chronological list (6:00 AM – 7:00 AM … 11:00 PM – 12:00 AM), no
+ * morning/afternoon/evening split. Each row is one hour; the chosen duration decides how many
+ * consecutive rows a booking takes. Clicking a start time selects the whole booking: for two
+ * hours, 1:00 PM selects 1–2 PM and 2–3 PM together and shows them as one 1:00 – 3:00 PM block.
+ * A start time is only enabled when every hour it needs is free and the booking ends by closing.
  */
-export function TimeSlotGrid({ slots, selected, onSelect, disabled }: { slots: Slot[]; selected: number | null; onSelect: (start: number) => void; disabled?: boolean }) {
+export function TimeSlotList({
+  slots,
+  duration,
+  price,
+  closeMinute,
+  selected,
+  onSelect,
+  disabled,
+}: {
+  /** One-hour availability of the court for the day (or every playing day of a rental). */
+  slots: Slot[];
+  /** Booking length in minutes (60 or 120). */
+  duration: number;
+  /** Price of a booking of this length (or plan), shown on start times. */
+  price: number;
+  closeMinute: number;
+  selected: number | null;
+  onSelect: (start: number) => void;
+  disabled?: boolean;
+}) {
+  const rows = slotRows(slots, duration, closeMinute);
+  const chosen = new Set(coveredHours(selected !== null && rows.some((r) => r.startMinute === selected && r.startable) ? selected : null, duration));
+  const [preview, setPreview] = useState<number | null>(null);
+  const previewed = new Set(duration > 60 && preview !== null && !chosen.has(preview) ? coveredHours(preview, duration) : []);
+  const firstChosen = chosen.size ? Math.min(...chosen) : null;
+  const lastChosen = chosen.size ? Math.max(...chosen) : null;
+  const free = rows.filter((r) => r.startable).length;
+
   return (
-    <div className="space-y-6">
-      {PERIODS.map((period) => {
-        const list = slots.filter((s) => s.startMinute >= period.from && s.startMinute < period.to);
-        if (!list.length) return null;
-        const free = list.filter((s) => s.state === "AVAILABLE").length;
-        return (
-          <fieldset key={period.label}>
-            <legend className="mb-3 flex items-baseline gap-2">
-              <span className="eyebrow text-muted">{period.label}</span>
-              <span className="text-xs text-subtle">
-                {free} of {list.length} free
-              </span>
-            </legend>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-              {list.map((slot) => {
-                const available = slot.state === "AVAILABLE";
-                const isSelected = selected === slot.startMinute && available;
-                const reason = slot.label ?? STATE_LABEL[slot.state];
-                return (
-                  <button
-                    key={slot.startMinute}
-                    type="button"
-                    disabled={!available || disabled}
-                    aria-pressed={available ? isSelected : undefined}
-                    aria-label={`${formatMinutes(slot.startMinute)} to ${formatMinutes(slot.endMinute)}, ${available ? `${formatMoney(slot.price)}, available` : reason}`}
-                    onClick={() => onSelect(slot.startMinute)}
-                    className={cn(
-                      "relative flex min-h-[4.25rem] flex-col justify-center rounded-[var(--radius-control)] border px-3.5 py-2.5 text-left transition-[background-color,border-color,color,transform,box-shadow] duration-150",
-                      available && !isSelected && "border-line-strong bg-white text-ink hover:-translate-y-px hover:border-sun hover:shadow-[var(--shadow-card)]",
-                      isSelected && "border-sun bg-sun text-white shadow-[0_8px_20px_-10px_rgb(226_104_12/0.8)]",
-                      !available && "cursor-not-allowed border-line bg-paper/60 text-subtle",
-                      slot.state === "HELD" && "border-dashed",
-                      (slot.state === "BLOCKED" || slot.state === "MAINTENANCE") && "hatched border-dashed",
-                    )}
-                  >
-                    {isSelected ? <Check aria-hidden className="absolute top-2.5 right-2.5 size-4" strokeWidth={3} /> : null}
-                    <span className={cn("tabular text-[1rem] font-semibold", !available && "line-through decoration-1")}>{formatMinutes(slot.startMinute)}</span>
-                    <span className={cn("mt-0.5 truncate text-xs", isSelected ? "text-white/85" : available ? "text-muted" : "")}>
-                      {available ? (
-                        <>
-                          until {formatMinutes(slot.endMinute)} · <span className={cn("font-semibold", isSelected ? "text-white" : "text-ink")}>{formatMoney(slot.price)}</span>
-                        </>
-                      ) : (
-                        reason
-                      )}
+    <div>
+      <p className="mb-3 flex flex-wrap items-baseline justify-between gap-2 text-xs text-subtle">
+        <span>
+          <span className="font-semibold text-ink">{free}</span> of {rows.length} start times free{duration > 60 ? ` for ${formatDuration(duration)}` : ""}
+        </span>
+        {duration > 60 ? <span>Pick a start time: the next hour is added automatically.</span> : null}
+      </p>
+      <ol aria-label="Time slots" className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-white">
+        {rows.map((row) => {
+          const isChosen = chosen.has(row.startMinute);
+          const isStart = row.startMinute === firstChosen;
+          const isLast = row.startMinute === lastChosen;
+          const isPreview = previewed.has(row.startMinute);
+          const enabled = row.startable && !disabled;
+          const freeHour = row.state === "AVAILABLE";
+          const end = row.startMinute + duration;
+          const label = row.startable
+            ? `${formatMinutes(row.startMinute)} to ${formatMinutes(end)}, ${formatMoney(price)}, available${isChosen && !isStart ? ", included in your selection" : ""}`
+            : `${formatMinutes(row.startMinute)} to ${formatMinutes(row.endMinute)}, ${isChosen ? "included in your selection" : rowNote(row, duration)}`;
+          return (
+            <li key={row.startMinute} className={cn("border-line", !isLast || !isChosen ? "border-b last:border-b-0" : "")}>
+              <button
+                type="button"
+                data-start={row.startMinute}
+                disabled={!enabled}
+                aria-pressed={row.startable ? isStart : undefined}
+                aria-label={label}
+                onClick={() => (enabled ? onSelect(row.startMinute) : undefined)}
+                onMouseEnter={() => setPreview(enabled ? row.startMinute : null)}
+                onMouseLeave={() => setPreview(null)}
+                onFocus={() => setPreview(enabled ? row.startMinute : null)}
+                onBlur={() => setPreview(null)}
+                className={cn(
+                  "relative flex min-h-[3.25rem] w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors duration-150 focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink",
+                  isChosen && "bg-sun text-white",
+                  isChosen && !isStart && "border-t border-white/25",
+                  !isChosen && isPreview && "bg-sun-soft",
+                  !isChosen && !isPreview && enabled && "hover:bg-sun-soft",
+                  !isChosen && !enabled && "cursor-not-allowed",
+                  !isChosen && !freeHour && "bg-paper/70 text-subtle",
+                  !isChosen && freeHour && !row.startable && "text-subtle",
+                  (row.state === "BLOCKED" || row.state === "MAINTENANCE") && !isChosen && "hatched",
+                )}
+              >
+                {/* Left rail: green for free, orange when chosen, grey otherwise. */}
+                <span
+                  aria-hidden
+                  className={cn(
+                    "absolute inset-y-0 left-0 w-1",
+                    isChosen ? "bg-white/70" : row.startable ? "bg-success" : row.state === "HELD" ? "bg-warning" : freeHour ? "bg-line-strong" : "bg-transparent",
+                  )}
+                />
+                <span className={cn("tabular text-[0.98rem] font-semibold", !freeHour && !isChosen && "line-through decoration-1")}>{range(row.startMinute, row.endMinute)}</span>
+                <span className="flex shrink-0 items-center gap-2 text-right text-xs sm:text-sm">
+                  {isChosen ? (
+                    isStart ? (
+                      <span className="inline-flex items-center gap-1.5 font-semibold">
+                        <Check aria-hidden className="size-4" strokeWidth={3} />
+                        {chosen.size > 1 ? `${range(firstChosen!, firstChosen! + duration)} · ${formatDuration(duration)}` : "Selected"}
+                      </span>
+                    ) : (
+                      <span className="font-medium text-white/85">Included · {formatDuration(duration)} booking</span>
+                    )
+                  ) : row.startable ? (
+                    <span className="text-muted">
+                      {duration > 60 ? <span className="hidden sm:inline">until {formatMinutes(end)} · </span> : null}
+                      <span className="tabular font-bold text-ink">{formatMoney(price)}</span>
                     </span>
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
-        );
-      })}
+                  ) : (
+                    <StatePill row={row} note={rowNote(row, duration)} />
+                  )}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }
 
-/** What each kind of slot looks like, with a word on holds. */
+function StatePill({ row, note }: { row: SlotRow; note: string }) {
+  const tone =
+    row.state === "BOOKED"
+      ? "bg-ink/10 text-ink"
+      : row.state === "HELD"
+        ? "border border-dashed border-warning/60 bg-warning-soft text-warning"
+        : row.state === "BLOCKED" || row.state === "MAINTENANCE"
+          ? "border border-dashed border-line-strong bg-white text-muted"
+          : row.state === "PAST"
+            ? "text-subtle"
+            : "bg-paper text-muted";
+  return <span className={cn("max-w-[11rem] truncate rounded-full px-2.5 py-0.5 text-[0.72rem] font-semibold sm:max-w-[16rem]", tone)}>{note}</span>;
+}
+
+/** What each kind of row looks like, with a word on holds. */
 export function SlotLegend({ holdMinutes }: { holdMinutes: number }) {
   const item = (cls: string, label: string) => (
     <li className="flex items-center gap-2">
-      <span aria-hidden className={cn("size-3.5 shrink-0 rounded-[4px] border", cls)} />
+      <span aria-hidden className={cn("h-3.5 w-1.5 shrink-0 rounded-full", cls)} />
       {label}
     </li>
   );
   return (
     <div className="space-y-2">
       <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted">
-        {item("border-line-strong bg-white", "Available")}
-        {item("border-sun bg-sun", "Selected")}
-        {item("border-dashed border-line-strong bg-paper/60", "On hold")}
-        {item("border-line bg-paper/60", "Booked / started")}
-        {item("hatched border-dashed border-line-strong", "Closed")}
+        {item("bg-success", "Available")}
+        {item("bg-sun", "Selected")}
+        {item("bg-warning", "On hold")}
+        {item("bg-ink/25", "Booked / closed / past")}
       </ul>
       <p className="text-xs text-subtle">A slot on hold is being paid for by someone else. It frees up if they don&apos;t finish within {holdMinutes} minutes.</p>
     </div>

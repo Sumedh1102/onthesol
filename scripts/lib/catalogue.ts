@@ -12,8 +12,12 @@
  * Monthly rentals are valid Monday to Saturday. Two-hour prices are package prices. No peak
  * surcharge. The rate card has one pickleball row; it applies to both pickleball courts.
  *
- * CLIENT TO CONFIRM before publishing marketing claims: the number of pickleball courts (the
- * booking system has two; the rate card doesn't say).
+ * Pickleball Court 2 is COMING_SOON: listed on the website, not bookable (set it to Active in
+ * /admin/courts when it opens).
+ *
+ * Table Tennis is listed as a sport with no courts, so the website shows it as coming soon.
+ * NEEDS BUSINESS INFORMATION before it can be booked: the number of tables and their prices.
+ * Add its courts (tables) in the database / catalogue with real prices; nothing is invented here.
  */
 import type { courts, sports } from "../../src/server/db/schema";
 
@@ -48,6 +52,13 @@ export const SPORTS: (typeof sports.$inferInsert)[] = [
     sortOrder: 3,
     tagline: "Dedicated basketball court.",
     description: "Basketball court rental by the hour or on a monthly plan.",
+  },
+  {
+    slug: "table-tennis",
+    name: "Table Tennis",
+    sortOrder: 4,
+    tagline: "Coming soon.",
+    description: "Table tennis is coming soon. Tables and prices will be announced by the academy.",
   },
 ];
 
@@ -104,6 +115,7 @@ export const COURTS: (Omit<typeof courts.$inferInsert, "sportId"> & { sport: str
     slug: "pickleball-court-2",
     name: "Pickleball Court 2",
     sortOrder: 4,
+    status: "COMING_SOON",
     surface: null,
     description: "Pickleball court. Paddle included; the ball needs to be purchased separately.",
     ...RATE_CARD.pickleball,

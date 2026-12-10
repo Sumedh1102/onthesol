@@ -27,8 +27,8 @@ async function courtId(slug: string) {
   return courtIds[slug]!;
 }
 
-async function hold(slug: string, startMinute: number, duration = 60, date = DAY) {
-  return createBookingHold({ courtId: await courtId(slug), date, startMinute, duration, customer });
+async function hold(slug: string, startMinute: number, duration = 60, date = DAY, sportSlug?: string) {
+  return createBookingHold({ courtId: await courtId(slug), date, startMinute, duration, customer, sportSlug });
 }
 
 async function expectRejected(p: Promise<unknown>, code: DomainError["code"]) {
@@ -70,6 +70,8 @@ const RATES: Record<string, [number, number]> = {
   "pickleball-court-2": [40_000, 70_000],
   "basketball-court-1": [70_000, 130_000],
 };
+/** Pickleball Court 2 is "coming soon": its prices are stored, but it can't be booked yet. */
+const BOOKABLE_RATES = Object.entries(RATES).filter(([slug]) => slug !== "pickleball-court-2");
 
 /** Merges keys into the `booking` settings document (read by the app and the rules trigger). */
 async function patchBookingSettings(patch: Record<string, unknown>) {
@@ -80,9 +82,12 @@ async function resetBookingHours() {
 }
 
 describe("catalogue", () => {
-  it("has exactly 2 badminton, 2 pickleball and 1 basketball court", async () => {
+  it("has exactly 2 badminton, 2 pickleball and 1 basketball court; Pickleball Court 2 is coming soon", async () => {
+    const rows = await db.select({ slug: courts.slug, status: courts.status }).from(courts);
+    expect(rows.map((r) => r.slug).sort()).toEqual(["badminton-court-1", "badminton-court-2", "basketball-court-1", "pickleball-court-1", "pickleball-court-2"]);
+    expect(rows.find((r) => r.slug === "pickleball-court-2")!.status).toBe("COMING_SOON");
     const a = await getAvailability({ date: DAY, duration: 60 });
-    expect(a.courts.map((c) => c.courtSlug)).toEqual(["badminton-court-1", "badminton-court-2", "pickleball-court-1", "pickleball-court-2", "basketball-court-1"]);
+    expect(a.courts.map((c) => c.courtSlug)).toEqual(["badminton-court-1", "badminton-court-2", "pickleball-court-1", "basketball-court-1"]);
   });
 
   it("stores the rate card: exact 1 h / 2 h prices, monthly plans and badminton surfaces", async () => {
@@ -126,14 +131,14 @@ describe("catalogue", () => {
 
 describe("rate card — prices computed by the server", () => {
   it("charges each court's exact one-hour price, morning or evening", async () => {
-    for (const [slug, [oneHour]] of Object.entries(RATES)) {
+    for (const [slug, [oneHour]] of BOOKABLE_RATES) {
       expect((await hold(slug, 8 * H)).total).toBe(oneHour);
       expect((await hold(slug, 19 * H)).total).toBe(oneHour); // formerly a peak hour: no surcharge
     }
   });
 
   it("charges each court's two-hour package price, not twice the hourly price", async () => {
-    for (const [slug, [oneHour, twoHours]] of Object.entries(RATES)) {
+    for (const [slug, [oneHour, twoHours]] of BOOKABLE_RATES) {
       const b = await hold(slug, 10 * H, 120);
       expect(b.total).toBe(twoHours);
       expect(b.total).toBeLessThan(oneHour * 2);
@@ -216,17 +221,54 @@ describe("booking rules enforced by the backend", () => {
 
   it("keeps pickleball and basketball bookable from 5 to 7 PM", async () => {
     expect((await hold("pickleball-court-1", 17 * H)).status).toBe("PENDING");
-    expect((await hold("pickleball-court-2", 18 * H)).status).toBe("PENDING");
+    expect((await hold("pickleball-court-1", 18 * H)).status).toBe("PENDING");
     expect((await hold("basketball-court-1", 17 * H, 120)).status).toBe("PENDING");
   });
 
-  it("rejects bookings outside 7 AM – 10 PM, misaligned or of other lengths", async () => {
-    await expectRejected(hold("basketball-court-1", 21 * H, 120), "RULE_VIOLATION"); // would end 11 PM
-    await expectRejected(hold("basketball-court-1", 6 * H), "RULE_VIOLATION");
+  it("opens at 6 AM and closes at midnight: 6–7 AM, 11 PM–12 AM and 10 PM–12 AM are bookable", async () => {
+    const a = await getAvailability({ date: DAY, duration: 60, courtSlug: "badminton-court-1" });
+    expect(a.courts[0]!.slots[0]!.startMinute).toBe(6 * H);
+    expect(a.courts[0]!.slots.at(-1)!.endMinute).toBe(24 * H);
+    expect(a.courts[0]!.slots).toHaveLength(18);
+    const two = await getAvailability({ date: DAY, duration: 120, courtSlug: "badminton-court-1" });
+    expect(two.courts[0]!.slots.at(-1)!.startMinute).toBe(22 * H);
+
+    expect((await hold("badminton-court-1", 6 * H)).endMinute).toBe(7 * H);
+    expect((await hold("badminton-court-1", 23 * H)).endMinute).toBe(24 * H);
+    expect((await hold("badminton-court-2", 22 * H, 120)).endMinute).toBe(24 * H);
+  });
+
+  it("rejects bookings outside 6 AM – 12 AM, misaligned or of other lengths", async () => {
+    await expectRejected(hold("basketball-court-1", 23 * H, 120), "RULE_VIOLATION"); // would end 1 AM
+    await expectRejected(hold("basketball-court-1", 5 * H), "RULE_VIOLATION");
+    await expectRejected(hold("basketball-court-1", 24 * H), "RULE_VIOLATION");
     await expectRejected(hold("basketball-court-1", 9 * H + 30), "RULE_VIOLATION");
     await expectRejected(hold("basketball-court-1", 9 * H, 90), "RULE_VIOLATION");
     await expectRejected(hold("basketball-court-1", 9 * H, 180), "RULE_VIOLATION");
     expect((await hold("basketball-court-1", 21 * H)).endMinute).toBe(22 * H); // 9–10 PM is fine
+  });
+
+  it("a 1–3 PM booking blocks a 2 PM start; the next booking can start at 3 PM", async () => {
+    await hold("pickleball-court-1", 13 * H, 120);
+    expect(await slotState("pickleball-court-1", 14 * H)).toBe("HELD");
+    await expectRejected(hold("pickleball-court-1", 14 * H), "SLOT_UNAVAILABLE");
+    await expectRejected(hold("pickleball-court-1", 12 * H, 120), "SLOT_UNAVAILABLE"); // 12–2 PM overlaps
+    expect((await hold("pickleball-court-1", 15 * H, 120)).startMinute).toBe(15 * H);
+    expect((await hold("pickleball-court-1", 12 * H)).endMinute).toBe(13 * H);
+  });
+
+  it("refuses bookings on a coming-soon court, keeps the other court bookable, and keeps its records", async () => {
+    const err = await expectRejected(hold("pickleball-court-2", 10 * H), "SLOT_UNAVAILABLE");
+    expect(err.message).toMatch(/coming soon/);
+    await expectRejected(hold("pickleball-court-2", 10 * H, 120), "SLOT_UNAVAILABLE");
+    expect((await hold("pickleball-court-1", 10 * H)).status).toBe("PENDING");
+    const [row] = await db.select().from(courts).where(eq(courts.slug, "pickleball-court-2"));
+    expect(row).toMatchObject({ name: "Pickleball Court 2", price1h: 40_000 }); // still in the database
+  });
+
+  it("rejects a court that doesn't belong to the requested sport", async () => {
+    await expectRejected(hold("badminton-court-1", 10 * H, 60, DAY, "pickleball"), "RULE_VIOLATION");
+    expect((await hold("badminton-court-1", 10 * H, 60, DAY, "badminton")).status).toBe("PENDING");
   });
 
   it("rejects past dates and dates beyond the booking window", async () => {
@@ -255,35 +297,40 @@ describe("booking rules enforced by the backend", () => {
           (e: unknown) => String((e as Error)?.cause ?? e),
         );
     expect(await insert(17 * H, 18 * H)).toBeNull(); // no badminton closure in the database either
-    expect(await insert(6 * H, 7 * H)).toMatch(/outside the booking hours/);
-    expect(await insert(21 * H, 23 * H)).toMatch(/outside the booking hours/);
+    expect(await insert(6 * H, 7 * H)).toBeNull(); // 6 AM opening
+    expect(await insert(22 * H, 24 * H)).toBeNull(); // 10 PM – midnight
+    expect(await insert(5 * H, 6 * H)).toMatch(/outside the booking hours/);
+    expect(await insert(23 * H, 25 * H)).toMatch(/outside the booking hours|one or two hours/);
     expect(await insert(9 * H + 30, 10 * H + 30)).toMatch(/start on the hour/);
     expect(await insert(10 * H, 13 * H)).toMatch(/one or two hours/);
   });
 
   it("follows the booking hours setting in the app and the database alike", async () => {
     try {
-      await patchBookingSettings({ openMinute: 6 * H, closeMinute: 23 * H });
+      await patchBookingSettings({ openMinute: 7 * H, closeMinute: 22 * H });
       const a = await getAvailability({ date: DAY, duration: 60, courtSlug: "basketball-court-1" });
-      expect(a.courts[0]!.slots[0]!.startMinute).toBe(6 * H);
-      expect(a.courts[0]!.slots.at(-1)!.endMinute).toBe(23 * H);
-      expect((await hold("basketball-court-1", 6 * H)).status).toBe("PENDING");
-      expect((await hold("basketball-court-1", 21 * H, 120)).endMinute).toBe(23 * H);
+      expect(a.courts[0]!.slots[0]!.startMinute).toBe(7 * H);
+      expect(a.courts[0]!.slots.at(-1)!.endMinute).toBe(22 * H);
+      await expectRejected(hold("basketball-court-1", 6 * H), "RULE_VIOLATION");
+      await expectRejected(hold("basketball-court-1", 22 * H), "RULE_VIOLATION");
+      expect((await hold("basketball-court-1", 7 * H)).status).toBe("PENDING");
+      expect((await hold("basketball-court-1", 20 * H, 120)).endMinute).toBe(22 * H);
 
-      // Invalid stored hours fall back to 7 AM – 10 PM on both sides.
-      await patchBookingSettings({ openMinute: 6 * H + 30 });
-      await expectRejected(hold("pickleball-court-1", 6 * H), "RULE_VIOLATION");
-      expect((await hold("pickleball-court-1", 7 * H)).status).toBe("PENDING");
+      // Invalid stored hours fall back to 6 AM – 12 AM on both sides.
+      await patchBookingSettings({ openMinute: 7 * H + 30 });
+      expect((await hold("pickleball-court-1", 6 * H)).status).toBe("PENDING");
+      expect((await hold("pickleball-court-1", 23 * H)).endMinute).toBe(24 * H);
+      await expectRejected(hold("pickleball-court-1", 5 * H), "RULE_VIOLATION");
 
       // The admin service refuses invalid hours and reports bookings outside new ones.
       await expectRejected(updateBookingHours({ openMinute: 9 * H, closeMinute: 9 * H }, null as unknown as string), "INVALID_INPUT");
       const result = await updateBookingHours({ openMinute: 8 * H, closeMinute: 20 * H }, null as unknown as string);
       expect(result.hours).toEqual({ openMinute: 8 * H, closeMinute: 20 * H });
-      await expectRejected(hold("pickleball-court-2", 7 * H), "RULE_VIOLATION");
+      await expectRejected(hold("badminton-court-2", 7 * H), "RULE_VIOLATION");
     } finally {
       await resetBookingHours();
     }
-    expect((await hold("pickleball-court-2", 7 * H)).status).toBe("PENDING");
+    expect((await hold("badminton-court-2", 7 * H)).status).toBe("PENDING");
   });
 });
 
@@ -298,9 +345,9 @@ describe("concurrency", () => {
   });
 
   it("never double-books overlapping one- and two-hour requests", async () => {
-    const reqs = [hold("pickleball-court-2", 19 * H, 120), hold("pickleball-court-2", 20 * H), hold("pickleball-court-2", 19 * H), hold("pickleball-court-2", 20 * H, 120)];
+    const reqs = [hold("pickleball-court-1", 19 * H, 120), hold("pickleball-court-1", 20 * H), hold("pickleball-court-1", 19 * H), hold("pickleball-court-1", 20 * H, 120)];
     await Promise.allSettled(reqs);
-    const rows = await db.select().from(bookings).where(eq(bookings.courtId, await courtId("pickleball-court-2")));
+    const rows = await db.select().from(bookings).where(eq(bookings.courtId, await courtId("pickleball-court-1")));
     for (const a of rows) for (const b of rows) if (a.id !== b.id) expect(a.startMinute < b.endMinute && b.startMinute < a.endMinute).toBe(false);
   });
 });
@@ -386,7 +433,7 @@ describe("Razorpay payments", () => {
   });
 
   it("a failed payment never confirms, and the slot is released when the hold ends", async () => {
-    const booking = await hold("pickleball-court-2", 9 * H);
+    const booking = await hold("pickleball-court-1", 9 * H);
     const checkout = await startCheckout(booking);
     await fakePay(FAKE, checkout.orderId, "failed");
     await recordFailure(checkout.orderId, "Your card was declined.");
@@ -396,7 +443,7 @@ describe("Razorpay payments", () => {
     expect(b!.status).toBe("PAYMENT_INITIATED");
     await db.update(bookings).set({ holdExpiresAt: new Date(Date.now() - 1000) }).where(eq(bookings.id, booking.id));
     await expireStaleHolds(db);
-    expect(await slotState("pickleball-court-2", 9 * H)).toBe("AVAILABLE");
+    expect(await slotState("pickleball-court-1", 9 * H)).toBe("AVAILABLE");
   });
 
   it("refunds a payment that arrives after the hold expired and the slot was taken", async () => {
@@ -457,7 +504,7 @@ describe("admin", () => {
   it("shows a refund as pending until Razorpay reports it processed", async () => {
     await fetch(`${FAKE}/__test/refund-mode`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "pending" }) });
     try {
-      const { booking, checkout, paid } = await holdAndPay("pickleball-court-2", 19 * H);
+      const { booking, checkout, paid } = await holdAndPay("pickleball-court-1", 19 * H);
       await verifyCheckout({ code: booking.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature });
       await cancelBooking(booking.id, { reason: "Rain leak", refund: true, actorId: null as unknown as string });
       let [b] = await db.select().from(bookings).where(eq(bookings.id, booking.id));

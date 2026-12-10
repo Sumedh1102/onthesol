@@ -31,7 +31,7 @@ export function isExclusionViolation(err: unknown): boolean {
 /**
  * Errors raised by the `bookings_enforce_rules` trigger (drizzle/0005_rental_pricing.sql):
  * SP001 outside the booking hours, SP002 bad duration/alignment, (SP003: the former badminton closure),
- * SP004 sport/court mismatch, SP005 monthly rental not covering whole calendar months. Returns the trigger's message, or null for other errors.
+ * SP004 sport/court mismatch, SP005 monthly rental not a 1/3/6/12-month plan of whole calendar months. Returns the trigger's message, or null for other errors.
  */
 export function bookingRuleViolation(err: unknown): string | null {
   const code = pgCode(err);

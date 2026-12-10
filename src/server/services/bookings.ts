@@ -175,12 +175,12 @@ export async function getAvailability(input: { date: string; duration: number; s
 }
 
 /**
- * Monthly rental availability: for the upcoming rental month (and a plan of 1 or 3 months),
+ * Monthly rental availability: for the upcoming rental month (and a plan of 1, 3, 6 or 12 months),
  * which 1-hour daily slots are free on every Monday–Saturday of the period, per court.
  * Before booking opens (3 days before the month) no slots are offered.
  */
 export async function getMonthlyAvailability(input: { months: number; sportSlug?: string; courtId?: string; courtSlug?: string }) {
-  if (!isMonthlyPlan(input.months)) throw new DomainError("Monthly plans are for 1 or 3 months.");
+  if (!isMonthlyPlan(input.months)) throw new DomainError(PLAN_ERROR);
   const settings = await getBookingSettings();
   const { today } = bookingWindow(settings);
   const window = upcomingMonthlyWindow(today);
@@ -256,6 +256,24 @@ export async function getCourtSnapshots(): Promise<Map<string, CourtSnapshot>> {
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
+/* Court checks                                                              */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+const PLAN_ERROR = "Rental plans are for 1, 3, 6 or 12 months.";
+
+/**
+ * Only ACTIVE courts of an active sport take bookings: inactive courts are hidden, courts in
+ * maintenance are closed and "coming soon" courts (e.g. Pickleball Court 2) aren't open yet.
+ * When the request names a sport, the court must belong to it.
+ */
+function assertCourtBookable({ court, sport }: CourtRow, sportSlug?: string | null) {
+  if (court.status === "INACTIVE" || !sport.isActive) throw new DomainError("That court isn't available for booking.", "NOT_FOUND", 404);
+  if (sportSlug && sportSlug !== sport.slug) throw new DomainError(`${court.name} isn't a ${sportSlug.replace(/-/g, " ")} court. Please choose a court for that sport.`, "RULE_VIOLATION", 422);
+  if (court.status === "COMING_SOON") throw new DomainError(`${court.name} is coming soon and can't be booked yet. Please choose another court.`, "SLOT_UNAVAILABLE", 409);
+  if (court.status === "MAINTENANCE") throw new DomainError(`${court.name} is closed for maintenance.`, "SLOT_UNAVAILABLE", 409);
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
 /* Lifecycle helpers                                                         */
 /* ────────────────────────────────────────────────────────────────────────── */
 
@@ -326,6 +344,8 @@ function conflictIn(day: Awaited<ReturnType<typeof loadDay>>, courtId: string, s
 
 export type CreateHoldInput = {
   courtId: string;
+  /** The sport the customer chose; checked against the court when given. */
+  sportSlug?: string | null;
   date: string;
   startMinute: number;
   duration: number;
@@ -348,9 +368,9 @@ export async function createBookingHold(input: CreateHoldInput): Promise<Booking
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await db.transaction(async (tx) => {
-        const { court, sport } = await lockCourt(tx, input.courtId);
-        if (court.status === "INACTIVE" || !sport.isActive) throw new DomainError("That court isn't available for booking.", "NOT_FOUND", 404);
-        if (court.status === "MAINTENANCE") throw new DomainError(`${court.name} is closed for maintenance.`, "SLOT_UNAVAILABLE", 409);
+        const row = await lockCourt(tx, input.courtId);
+        const { court, sport } = row;
+        assertCourtBookable(row, input.sportSlug);
 
         const violation = checkSlotRules(input.startMinute, input.duration, hoursOf(settings));
         if (violation) throw new DomainError(violation.message, "RULE_VIOLATION", 422);
@@ -410,6 +430,8 @@ export async function createBookingHold(input: CreateHoldInput): Promise<Booking
 
 export type CreateMonthlyHoldInput = {
   courtId: string;
+  /** The sport the customer chose; checked against the court when given. */
+  sportSlug?: string | null;
   /** The 1st of the rental's first month (YYYY-MM-DD). */
   startDate: string;
   months: number;
@@ -419,15 +441,15 @@ export type CreateMonthlyHoldInput = {
 };
 
 /**
- * Reserves a monthly rental — the same 1-hour slot every Monday–Saturday of 1 or 3 calendar
- * months — as an unpaid PENDING hold, paid through the same Razorpay checkout as hourly
+ * Reserves a monthly or long-term rental — the same 1-hour slot every Monday–Saturday of 1, 3,
+ * 6 or 12 calendar months — as an unpaid PENDING hold, paid through the same Razorpay checkout as hourly
  * bookings. The opening rule (3 days before the month), the price (the court's rate card) and
  * the period are decided here; the browser only chooses the court, plan and start time. The
  * court row lock serialises concurrent requests and the EXCLUDE constraint backs up the
  * conflict check against every hourly and monthly booking on those days.
  */
 export async function createMonthlyHold(input: CreateMonthlyHoldInput): Promise<Booking & { courtName: string; sportName: string }> {
-  if (!isMonthlyPlan(input.months)) throw new DomainError("Monthly plans are for 1 or 3 months.");
+  if (!isMonthlyPlan(input.months)) throw new DomainError(PLAN_ERROR);
   const settings = await getBookingSettings();
   const { today } = bookingWindow(settings);
   const startError = monthlyStartError(input.startDate, today);
@@ -438,9 +460,9 @@ export async function createMonthlyHold(input: CreateMonthlyHoldInput): Promise<
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await db.transaction(async (tx) => {
-        const { court, sport } = await lockCourt(tx, input.courtId);
-        if (court.status === "INACTIVE" || !sport.isActive) throw new DomainError("That court isn't available for booking.", "NOT_FOUND", 404);
-        if (court.status === "MAINTENANCE") throw new DomainError(`${court.name} is closed for maintenance.`, "SLOT_UNAVAILABLE", 409);
+        const row = await lockCourt(tx, input.courtId);
+        const { court, sport } = row;
+        assertCourtBookable(row, input.sportSlug);
         const violation = checkSlotRules(input.startMinute, MONTHLY_SLOT_MINUTES, hoursOf(settings));
         if (violation) throw new DomainError(violation.message, "RULE_VIOLATION", 422);
 

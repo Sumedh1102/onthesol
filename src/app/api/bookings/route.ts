@@ -8,7 +8,8 @@ import { createBookingHold, createMonthlyHold, releaseHold } from "@/server/serv
 /**
  * Last step of the booking flow: validates the slot on the server, holds it for the payment
  * window and creates the Razorpay order. Returns what the browser needs to open Checkout.
- * `type: "monthly"` requests a monthly rental; anything else is an hourly booking (the
+ * `type: "monthly"` requests a monthly or long-term (1/3/6/12-month) rental, never priced as
+ * an hourly booking; anything else is an hourly booking (the
  * original request shape, unchanged).
  */
 export async function POST(req: Request) {
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
       const input = monthlyBookingRequestSchema.parse(body);
       booking = await createMonthlyHold({
         courtId: input.courtId,
+        sportSlug: input.sport,
         startDate: input.startDate,
         months: input.months,
         startMinute: input.startMinute,
@@ -36,6 +38,7 @@ export async function POST(req: Request) {
       const input = bookingRequestSchema.parse(body);
       booking = await createBookingHold({
         courtId: input.courtId,
+        sportSlug: input.sport,
         date: input.date,
         startMinute: input.startMinute,
         duration: input.duration,

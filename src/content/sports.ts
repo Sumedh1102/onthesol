@@ -8,9 +8,10 @@ import type { StaticImageData } from "next/image";
 import badmintonImage from "@/assets/images/court-badminton-court-1.webp";
 import basketballImage from "@/assets/images/court-basketball-court-1.webp";
 import pickleballImage from "@/assets/images/court-pickleball-court-1.webp";
+import tableTennisImage from "@/assets/images/sport-table-tennis.webp";
 
 export type SportContent = {
-  slug: "badminton" | "pickleball" | "basketball";
+  slug: "badminton" | "pickleball" | "basketball" | "table-tennis";
   name: string;
   /** One-line hook for cards. */
   headline: string;
@@ -60,6 +61,19 @@ export const SPORTS_CONTENT: readonly SportContent[] = [
     image: basketballImage,
     imageAlt: "Illustration of a basketball court with a hoop and a basketball on the floor",
     focus: "46% 50%",
+  },
+  {
+    // Coming soon: the academy hasn't published its tables or prices yet, so no counts or
+    // prices are stated here (the sport has no courts in the database until it opens).
+    slug: "table-tennis",
+    name: "Table Tennis",
+    headline: "Fast rallies, coming soon.",
+    summary: "Table tennis is on its way to the academy. Online booking opens as soon as the tables and prices are announced.",
+    highlights: [],
+    notice: null,
+    image: tableTennisImage,
+    imageAlt: "Illustration of a blue table tennis table with a net, two paddles and table tennis balls under arena lights",
+    focus: "50% 60%",
   },
 ];
 

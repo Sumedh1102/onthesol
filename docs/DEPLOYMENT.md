@@ -60,7 +60,7 @@ rates). Migration `0005_rental_pricing` and catalogue revision 2 together:
   since the facility hasn't confirmed it. If it is confirmed, create it as a recurring block on
   each badminton court in `/admin/courts` (date range + hours);
 - make the online booking hours a setting (`booking` settings row, `openMinute`/`closeMinute`,
-  default 7 AM – 10 PM, editable in `/admin/courts`). The trigger reads the same row.
+  default 6 AM – 12 AM (midnight), editable in `/admin/courts`). The trigger reads the same row.
 
 Existing bookings and payments are untouched: a booking keeps the amount that was charged.
 Nothing is reset or truncated. The demo (`SEED_DEMO_DATA=true`) is reloaded because
@@ -164,7 +164,7 @@ point the demo workflow at a real database.
       and complete the bracketed sections of the policy pages (`src/app/(site)/{privacy,terms,cancellation-policy}`).
 - [ ] Check court prices (1 h, 2 h, monthly plans), surfaces, descriptions and status in `/admin/courts`.
 - [ ] Confirm the online booking hours with the academy and set them in `/admin/courts`
-      (defaults to 7 AM – 10 PM), and keep `openingHours` in `src/content/site.ts` in line with it.
+      (defaults to 6 AM – 12 AM midnight), and keep `openingHours` in `src/content/site.ts` in line with it.
 - [ ] Confirm the number of pickleball courts before advertising it (the system has two).
 - [ ] Complete the Razorpay steps above and make a test booking end to end.
 - [ ] Email: verify your sending domain in Resend and set `EMAIL_FROM` to an address on it.

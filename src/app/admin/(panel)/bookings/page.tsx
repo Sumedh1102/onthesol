@@ -73,6 +73,8 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/ad
             <option value="monthly">Monthly (all)</option>
             <option value="monthly-1">Monthly · 1 month</option>
             <option value="monthly-3">Monthly · 3 months</option>
+            <option value="monthly-6">Long-term · 6 months</option>
+            <option value="monthly-12">Long-term · 12 months</option>
           </Select>
         </label>
         <label>

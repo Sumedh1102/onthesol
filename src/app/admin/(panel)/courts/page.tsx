@@ -2,6 +2,7 @@ import Link from "next/link";
 import { PageHeader, Panel } from "@/components/admin/page-header";
 import { ScheduleGrid } from "@/components/admin/schedule-grid";
 import { Badge } from "@/components/ui/badge";
+import { COURT_STATUS_LABEL } from "@/lib/court-status";
 import { buttonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { BookingHoursForm } from "@/components/admin/court-forms";
@@ -34,9 +35,7 @@ export default async function AdminCourtsPage({ searchParams }: PageProps<"/admi
           <Link key={court.id} href={`/admin/courts/${court.slug}`} className="rounded-[var(--radius-card)] border border-line bg-white p-5 transition-colors hover:border-ink">
             <div className="flex items-center justify-between gap-2">
               <span className="eyebrow text-subtle">{sport.name}</span>
-              <Badge tone={court.status === "ACTIVE" ? "success" : court.status === "MAINTENANCE" ? "warning" : "neutral"}>
-                {court.status === "ACTIVE" ? "Active" : court.status === "MAINTENANCE" ? "Maintenance" : "Inactive"}
-              </Badge>
+              <Badge tone={court.status === "ACTIVE" ? "success" : court.status === "MAINTENANCE" || court.status === "COMING_SOON" ? "warning" : "neutral"}>{COURT_STATUS_LABEL[court.status]}</Badge>
             </div>
             <p className="display mt-3 text-[1.6rem]">{court.name}</p>
             {court.surface ? <p className="mt-1 text-xs font-semibold text-neon-ink">{court.surface}</p> : null}

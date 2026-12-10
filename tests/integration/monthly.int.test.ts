@@ -133,6 +133,28 @@ describe("monthly rentals", () => {
     expect(a.courts[0]!.price).toBe(1_500_000);
   });
 
+  it("books 6- and 12-month long-term plans at the rate-card price, over whole calendar months", async () => {
+    const six = await monthly("badminton-court-1", 6 * H, 6); // 6 AM opening hour
+    const twelve = await monthly("badminton-court-1", 23 * H, 12); // 11 PM – 12 AM
+    expect(six).toMatchObject({ kind: "MONTHLY", total: 3_750_000, date: "2027-01-01", endDate: "2027-06-30", planMonths: 6, endMinute: 7 * H });
+    expect(twelve).toMatchObject({ kind: "MONTHLY", total: 7_200_000, date: "2027-01-01", endDate: "2027-12-31", planMonths: 12, endMinute: 24 * H });
+    expect(six.status).toBe("PENDING"); // not confirmed before payment
+    const a = await getMonthlyAvailability({ months: 12, courtSlug: "pickleball-court-1" });
+    expect(a.courts[0]!.price).toBe(5_000_000);
+    const checkout = await startCheckout(twelve);
+    expect(checkout.amount).toBe(7_200_000);
+  });
+
+  it("refuses monthly plans on a coming-soon court and plan lengths other than 1, 3, 6 or 12", async () => {
+    await expectRejected(monthly("pickleball-court-2", 9 * H, 1), "SLOT_UNAVAILABLE", /coming soon/);
+    await expectRejected(monthly("pickleball-court-2", 9 * H, 12), "SLOT_UNAVAILABLE", /coming soon/);
+    const id = await courtId("badminton-court-1");
+    for (const months of [2, 4, 9, 24]) {
+      await expectRejected(createMonthlyHold({ courtId: id, startDate: "2027-01-01", months, startMinute: 9 * H, customer }), "INVALID_INPUT");
+    }
+    expect((await getMonthlyAvailability({ months: 1 })).courts.map((c) => c.courtSlug)).not.toContain("pickleball-court-2");
+  });
+
   it("refuses a plan the court doesn't offer, and slots that aren't 1 hour on the hour", async () => {
     const id = await courtId("badminton-court-2");
     const [before] = await db.select().from(courts).where(eq(courts.id, id));
@@ -140,7 +162,8 @@ describe("monthly rentals", () => {
       await db.update(courts).set({ monthlyPrice3m: null }).where(eq(courts.id, id));
       await expectRejected(monthly("badminton-court-2", 7 * H, 3), "RULE_VIOLATION", /doesn't offer a 3-month plan/);
       await expectRejected(monthly("badminton-court-2", 7 * H + 30, 1), "RULE_VIOLATION");
-      await expectRejected(monthly("badminton-court-2", 6 * H, 1), "RULE_VIOLATION");
+      await expectRejected(monthly("badminton-court-2", 5 * H, 1), "RULE_VIOLATION"); // before 6 AM
+      await expectRejected(monthly("badminton-court-2", 24 * H, 1), "RULE_VIOLATION"); // midnight
       await expectRejected(createMonthlyHold({ courtId: id, startDate: "2027-01-01", months: 2, startMinute: 7 * H, customer }), "INVALID_INPUT");
     } finally {
       await db.update(courts).set({ monthlyPrice3m: before!.monthlyPrice3m }).where(eq(courts.id, id));
@@ -148,11 +171,12 @@ describe("monthly rentals", () => {
   });
 
   it("monthly rentals can't overlap each other, including a 3-month plan over a 1-month one", async () => {
-    await monthly("pickleball-court-2", 9 * H, 1);
-    await expectRejected(monthly("pickleball-court-2", 9 * H, 1), "SLOT_UNAVAILABLE");
-    await expectRejected(monthly("pickleball-court-2", 9 * H, 3), "SLOT_UNAVAILABLE");
-    await expect(monthly("pickleball-court-2", 10 * H, 3)).resolves.toBeDefined();
-    const a = await getMonthlyAvailability({ months: 1, courtSlug: "pickleball-court-2" });
+    await monthly("pickleball-court-1", 9 * H, 1);
+    await expectRejected(monthly("pickleball-court-1", 9 * H, 1), "SLOT_UNAVAILABLE");
+    await expectRejected(monthly("pickleball-court-1", 9 * H, 3), "SLOT_UNAVAILABLE");
+    await expectRejected(monthly("pickleball-court-1", 9 * H, 12), "SLOT_UNAVAILABLE");
+    await expect(monthly("pickleball-court-1", 10 * H, 3)).resolves.toBeDefined();
+    const a = await getMonthlyAvailability({ months: 1, courtSlug: "pickleball-court-1" });
     const state = (m: number) => a.courts[0]!.slots.find((s) => s.startMinute === m)!.state;
     expect([state(9 * H), state(10 * H), state(11 * H)]).toEqual(["HELD", "HELD", "AVAILABLE"]);
   });

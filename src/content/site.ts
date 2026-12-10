@@ -1,9 +1,10 @@
 /**
  * Facility details shown on the website, in emails, on Razorpay Checkout and in calendar files.
  *
- * Phone numbers, address and opening hours are the academy's own. Values in [square brackets]
- * are still placeholders (the email address): replace them with the real information. Until
- * then they are shown as-is (and never turned into email or map links) so they are easy to spot.
+ * Phone numbers, email, social links, address and opening hours are the academy's own. Values
+ * in [square brackets] are still placeholders (the registered business name): replace them with
+ * the real information. Until then they are shown as-is (and never turned into links) so they
+ * are easy to spot.
  *
  * Prices are not here: each court's rate card (1 h, 2 h, monthly plans) lives in the database
  * and is managed from /admin/courts. Online booking hours are a booking setting (also in
@@ -17,9 +18,9 @@ export const site = {
   /** The motto on the academy's logo. */
   motto: "Sol To Success!",
   /** Shown under the wordmark and in page titles. */
-  descriptor: "Badminton · Pickleball · Basketball",
+  descriptor: "Badminton · Pickleball · Basketball · Table Tennis",
   description:
-    "Badminton, pickleball and basketball court rentals at On The Sol Sports Academy. Book a court by the hour online with live availability and secure Razorpay checkout, or ask about monthly rental plans.",
+    "Badminton, pickleball and basketball court rentals at On The Sol Sports Academy, with table tennis coming soon. Book a court online from 6 AM to midnight with live availability and secure Razorpay checkout — by the hour or for 1, 3, 6 or 12 months.",
   url: (
     process.env.NEXT_PUBLIC_SITE_URL ||
     (process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000")
@@ -30,14 +31,19 @@ export const site = {
     /** Both numbers are shown and dialable; the first is the primary one (structured data, enquiry links). */
     phones: ["+91 70218 35019", "+91 80076 55554"],
     phone: "+91 70218 35019",
-    email: "[Academy email address]",
+    email: "onthesol74@gmail.com",
     addressLines: ["Ram Wadi, behind Bharat Petrol Pump", "Patel Pada, Dahanu, Maharashtra 401602"],
     /** Google Maps search text for the "Get directions" link; leave as a placeholder to hide it. */
     mapQuery: "Ram Wadi, behind Bharat Petrol Pump, Patel Pada, Dahanu, Maharashtra 401602, India",
   },
+  /** Official social media pages (opened in a new tab). */
+  social: {
+    instagram: "https://www.instagram.com/onthesol_sportsacademy?hvrq=MW13cmkyeW54eWpkOQ==",
+    facebook: "https://www.facebook.com/share/1FgzMoKBxt/",
+  },
   /**
    * The facility's opening hours. (The online booking window is separate: a booking setting,
-   * 7 AM – 10 PM by default, shown on the site as "online booking hours" — set it in
+   * 6 AM – 12 AM (midnight) by default, shown on the site as "online booking hours" — set it in
    * /admin/courts to match.) `days` uses schema.org day names for the structured data.
    */
   openingHours: [
