@@ -49,7 +49,8 @@ function useActiveSection(enabled: boolean) {
 }
 
 /**
- * Site navigation: a solid forest-green bar, with a soft shadow once the page scrolls. Below 1280px the links open in a full-screen menu: Escape or a link
+ * Site navigation: a white bar with dark text and icons (the green logo reads clearly on it),
+ * with a hairline border and a soft shadow once the page scrolls. Below 1280px the links open in a full-screen menu: Escape or a link
  * closes it, focus moves into it when it opens and back to the button when it closes.
  */
 export function NavigationBar() {
@@ -105,14 +106,14 @@ export function NavigationBar() {
   return (
     <header
       className={cn(
-        "fixed inset-x-0 top-0 z-50 transition-[background-color,border-color] duration-300 print:hidden",
-        "bg-ink",
-        filled ? "shadow-[0_8px_24px_-12px_rgb(4_24_17/0.6)]" : "",
+        "fixed inset-x-0 top-0 z-50 border-b transition-[box-shadow,border-color] duration-300 print:hidden",
+        "bg-white text-ink",
+        filled ? "border-line shadow-[0_8px_24px_-16px_rgb(11_51_38/0.35)]" : "border-line/70",
       )}
     >
       <nav aria-label="Main" className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:h-[4.5rem] sm:px-6 lg:px-8">
         <Link href="/#top" className="rounded-lg" aria-label={`${site.name} — home`} onClick={() => setOpen(false)}>
-          <Wordmark eager className="max-[359px]:[&_.wordmark]:text-[1.05rem]" />
+          <Wordmark eager tone="dark" className="max-[359px]:[&_.wordmark]:text-[1.05rem]" />
         </Link>
 
         <ul className="hidden items-center gap-1 xl:flex">
@@ -125,7 +126,7 @@ export function NavigationBar() {
                   aria-current={current ? "location" : undefined}
                   className={cn(
                     "relative px-3.5 py-2 text-sm font-semibold transition-colors after:absolute after:inset-x-3.5 after:-bottom-0.5 after:h-0.5 after:origin-left after:rounded-full after:bg-neon after:transition-transform after:duration-300",
-                    current ? "text-white after:scale-x-100" : "text-white/75 after:scale-x-0 hover:text-white hover:after:scale-x-100",
+                    current ? "text-ink after:scale-x-100" : "text-ink/70 after:scale-x-0 hover:text-ink hover:after:scale-x-100",
                   )}
                 >
                   {l.label}
@@ -142,7 +143,7 @@ export function NavigationBar() {
           <button
             ref={toggle}
             type="button"
-            className="grid size-11 place-items-center rounded-full text-white transition-colors hover:bg-white/10 xl:hidden"
+            className="grid size-11 place-items-center rounded-full text-ink transition-colors hover:bg-paper xl:hidden"
             aria-expanded={open}
             aria-controls="mobile-menu"
             aria-label={open ? "Close menu" : "Open menu"}
@@ -153,7 +154,7 @@ export function NavigationBar() {
         </div>
       </nav>
 
-      <div id="mobile-menu" ref={menu} hidden={!open} className="fixed inset-x-0 top-16 bottom-0 overflow-y-auto bg-ink px-4 pt-4 pb-10 sm:top-[4.5rem] sm:px-6 xl:hidden">
+      <div id="mobile-menu" ref={menu} hidden={!open} className="fixed inset-x-0 top-16 bottom-0 overflow-y-auto border-t border-line bg-white px-4 pt-4 pb-10 sm:top-[4.5rem] sm:px-6 xl:hidden">
         <ul className="mx-auto max-w-3xl">
           {NAV_LINKS.map((l) => (
             <li key={l.href}>
@@ -161,7 +162,7 @@ export function NavigationBar() {
                 href={l.href}
                 onClick={() => setOpen(false)}
                 aria-current={onHome && active === l.id ? "location" : undefined}
-                className="display block border-b border-ink-line py-4 text-[1.9rem] text-white transition-colors hover:text-neon aria-[current=location]:text-neon"
+                className="display block border-b border-line py-4 text-[1.9rem] text-ink transition-colors hover:text-neon-ink aria-[current=location]:text-neon-ink"
               >
                 {l.label}
               </Link>
@@ -172,7 +173,7 @@ export function NavigationBar() {
           <Link href="/#book" onClick={() => setOpen(false)} className={buttonClass({ variant: "primary", size: "lg" }, "mt-8 w-full")}>
             Book a Court
           </Link>
-          <p className="mt-6 text-center text-sm text-ink-subtle">{site.descriptor}</p>
+          <p className="mt-6 text-center text-sm text-subtle">{site.descriptor}</p>
         </div>
       </div>
     </header>

@@ -8,9 +8,9 @@ import { enquiryHref } from "./rental-pricing";
 
 /** Only what the rate card states or the booking system does — no invented amenities. */
 const HIGHLIGHTS = [
-  { icon: LayoutGrid, title: "Multiple sports", body: "Badminton, pickleball, basketball and more — bring the whole group to one academy." },
+  { icon: LayoutGrid, title: "Multiple sports", body: "Badminton, pickleball, basketball and table tennis (coming soon) — bring the whole group to one academy." },
   { icon: Layers, title: "Two badminton surfaces", body: "A 5 mm green mat on Court 1 or a 2.5 mm wooden finish on Court 2." },
-  { icon: CalendarRange, title: "Hourly or monthly", body: "Book one or two hours, or rent your slot Monday to Saturday for 1 or 3 months." },
+  { icon: CalendarRange, title: "Hourly or monthly", body: "Book one or two hours, or rent your slot Monday to Saturday for 1, 3, 6 or 12 months." },
   { icon: ShieldCheck, title: "Live, secure booking", body: "See free slots in real time and pay with Razorpay; confirmed once verified." },
 ];
 

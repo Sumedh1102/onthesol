@@ -1,4 +1,5 @@
 import { chooseSlot, dayFromToday, expect, fillDetails, test, webhookSignature } from "./fixtures";
+import { Pool } from "pg";
 import { fakePay } from "../fake-razorpay";
 import { E2E } from "../../playwright.config";
 
@@ -14,18 +15,32 @@ test("home page: hero, sports, live courts, rate card, no errors or overflow", a
   await expect(nav.getByRole("link", { name: "Book a Court", exact: true })).toBeVisible();
   for (const label of ["Home", "Sports", "Our Courts", "Pricing", "About", "Contact"]) await expect(nav.getByRole("link", { name: label, exact: true })).toBeVisible();
   await expect(page.locator("#top").getByRole("link", { name: "View Courts" })).toBeVisible();
+  // White navigation bar with dark text.
+  const header = page.locator("header").first();
+  expect(await header.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 255, 255)");
+  expect(await nav.getByRole("link", { name: "Sports", exact: true }).evaluate((el) => getComputedStyle(el).color)).not.toBe("rgb(255, 255, 255)");
 
   // Sports come from the database: one card each, no fixed count in the copy.
   await expect(page.locator("#sports")).toContainText("Multiple Sports. One Destination.");
   await expect(page.locator("main")).not.toContainText(/Three sports/i);
-  await expect(page.locator("#sports > div > ul > li")).toHaveCount(3);
+  await expect(page.locator("#sports > div > ul > li")).toHaveCount(4);
   await expect(page.locator("#sport-pickleball")).toContainText("Paddle included. Ball needs to be purchased separately.");
+  // Table Tennis has no tables or prices yet: shown, but as coming soon.
+  await expect(page.locator("#sport-table-tennis")).toContainText("Table Tennis");
+  await expect(page.locator("#sport-table-tennis")).toContainText(/coming soon/i);
+  await expect(page.locator("#sport-table-tennis img")).toHaveCount(1);
 
   const cards = page.locator("#courts article");
   await expect(cards).toHaveCount(5);
   for (const name of ["Badminton Court 1", "Badminton Court 2", "Pickleball Court 1", "Pickleball Court 2", "Basketball Court 1"]) {
     await expect(page.locator("#courts").getByRole("heading", { name })).toBeVisible();
   }
+  // Pickleball Court 2 is listed with a Coming Soon badge and can't be booked; Court 1 can.
+  const soon = cards.filter({ has: page.getByRole("heading", { name: "Pickleball Court 2" }) });
+  await expect(soon).toContainText(/coming soon/i);
+  await expect(soon.getByRole("button", { name: /Pickleball Court 2 — coming soon/ })).toBeDisabled();
+  await expect(soon.getByRole("link", { name: /^Book/ })).toHaveCount(0);
+  await expect(cards.filter({ has: page.getByRole("heading", { name: "Pickleball Court 1" }) }).getByRole("link", { name: "Book Pickleball Court 1" })).toBeVisible();
   await expect(page.locator("#courts article img")).toHaveCount(5);
   for (const img of await page.locator("#courts article img").all()) expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth > 0 || !el.complete)).toBe(true);
 
@@ -50,19 +65,40 @@ test("home page: hero, sports, live courts, rate card, no errors or overflow", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await expect(page.getByRole("link", { name: "Privacy policy" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Cancellation & refund policy" })).toBeVisible();
+
+  // Email and social links in the contact section and the footer.
+  for (const area of [page.locator("#contact"), page.locator("footer")]) {
+    await expect(area.locator('a[href="mailto:onthesol74@gmail.com"]').first()).toBeVisible();
+    for (const [name, href] of [
+      ["Instagram", "https://www.instagram.com/onthesol_sportsacademy?hvrq=MW13cmkyeW54eWpkOQ=="],
+      ["Facebook", "https://www.facebook.com/share/1FgzMoKBxt/"],
+    ]) {
+      const link = area.getByRole("link", { name: new RegExp(`On The Sol on ${name}`) });
+      await expect(link).toHaveAttribute("href", href);
+      await expect(link).toHaveAttribute("target", "_blank");
+      await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    }
+  }
   expect(consoleErrors).toEqual([]);
 });
 
-test("book buttons pre-select the sport or court; no peak surcharge; badminton bookable 5–7 PM", async ({ page, request }) => {
+test("sports open their own booking page; book buttons pre-select the court; hours 6 AM – midnight", async ({ page, request }) => {
   await page.goto("/");
   const book = page.locator("#book");
   await page.locator("#sport-basketball").getByRole("link", { name: /^Book Basketball/ }).click();
-  await expect(book.getByRole("group", { name: "Sport" }).getByRole("button", { name: /Basketball/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/\/book\/basketball(\?court=basketball-court-1)?$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Book Basketball/);
+  await expect(page).toHaveTitle(/Basketball/);
+  await expect(book.getByRole("group", { name: "Sport" })).toHaveCount(0); // the sport is fixed on its page
   await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Basketball Court 1/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(page).toHaveURL(/\?sport=basketball#book$/);
+  // No time slots before a sport and court are chosen on the home page.
+  await page.goto("/#book");
+  await expect(page.locator("#book").getByRole("list", { name: "Time slots" })).toHaveCount(0);
 
-  // A rate-card row books its court.
+  // A rate-card row books its court, on its sport's page.
+  await page.goto("/#pricing");
   await page.locator("#pricing table").getByRole("link", { name: "Book Badminton Court 2" }).click();
+  await expect(page).toHaveURL(/\/book\/badminton\?court=badminton-court-2/);
   await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Badminton Court 2/ })).toHaveAttribute("aria-pressed", "true");
   await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Badminton Court 2/ })).toContainText("Wooden Finish (2.5 mm)");
 
@@ -78,20 +114,60 @@ test("book buttons pre-select the sport or court; no peak surcharge; badminton b
   await durations.getByRole("button", { name: /2 hours/ }).click();
   await expect(book.getByRole("button", { name: /^4:00 PM to 6:00 PM, ₹700, available/ })).toBeEnabled();
   await expect(book.getByRole("button", { name: /^8:00 PM to 10:00 PM, ₹700, available/ })).toBeEnabled();
-  // The last two-hour slot ends at 10 PM
-  await expect(book.getByRole("button", { name: /^9:00 PM to/ })).toHaveCount(0);
+  // One list from 6 AM to midnight; the last two-hour start is 10 PM – 12 AM, 11 PM can't start two hours.
+  const rows = book.getByRole("list", { name: "Time slots" }).getByRole("button");
+  await expect(rows).toHaveCount(18);
+  await expect(rows.first()).toHaveAccessibleName(/^6:00 AM to 8:00 AM, ₹700, available/);
+  await expect(book.getByRole("button", { name: /^10:00 PM to 12:00 AM, ₹700, available/ })).toBeEnabled();
+  await expect(book.getByRole("button", { name: /^11:00 PM to 12:00 AM, 2 hours would run past closing/ })).toBeDisabled();
+  await expect(book).not.toContainText(/Morning|Afternoon|Evening/);
+
+  // Picking 1:00 PM for two hours selects 1–2 PM and 2–3 PM together.
+  await book.getByRole("button", { name: /^1:00 PM to 3:00 PM/ }).click();
+  await expect(book.getByRole("button", { name: /^1:00 PM to 3:00 PM/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(book.getByRole("button", { name: /^2:00 PM to .*included in your selection/ })).toBeVisible();
+  await expect(book).toContainText("1:00 PM – 3:00 PM · 2 hours");
+  const summary = page.getByRole("complementary", { name: "Booking summary" });
+  await expect(summary).toContainText("1:00 PM – 3:00 PM");
+  await expect(summary).toContainText("₹700");
+  // One hour: 11 PM – 12 AM is the last slot.
+  await durations.getByRole("button", { name: /1 hour/ }).click();
+  await expect(book.getByRole("button", { name: /^11:00 PM to 12:00 AM, ₹400, available/ })).toBeEnabled();
 
   // The API agrees: every badminton court-1 slot costs ₹500 for one hour, ₹900 for two.
   for (const [duration, price] of [[60, 50_000], [120, 90_000]] as const) {
     const availability = await (await request.get(`/api/availability?date=${D2}&duration=${duration}&court=badminton-court-1`)).json();
     expect(new Set(availability.courts[0].slots.map((s: { price: number }) => s.price))).toEqual(new Set([price]));
+    expect(availability.courts[0].slots[0].startMinute).toBe(360);
+    expect(availability.courts[0].slots.at(-1).endMinute).toBe(1440);
   }
+});
+
+test("coming soon: Pickleball Court 2 and Table Tennis can't be booked, on the page or through the API", async ({ page, request }) => {
+  await page.goto("/book/pickleball");
+  const book = page.locator("#book");
+  const court2 = book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Pickleball Court 2, coming soon/ });
+  await expect(court2).toBeDisabled();
+  await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Pickleball Court 1/ })).toHaveAttribute("aria-pressed", "true");
+
+  const availability = await (await request.get(`/api/availability?date=${D3}&duration=60&sport=pickleball`)).json();
+  expect(availability.courts.map((c: { courtSlug: string }) => c.courtSlug)).toEqual(["pickleball-court-1"]);
+
+  const monthly = await (await request.get("/api/availability/monthly?months=1&sport=pickleball")).json();
+  expect(monthly.courts.map((c: { courtSlug: string }) => c.courtSlug)).not.toContain("pickleball-court-2");
+
+  await page.goto("/book/table-tennis");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Book Table Tennis/);
+  await expect(page.locator("main")).toContainText(/coming soon/i);
+  await expect(page.locator("#book").getByRole("list", { name: "Time slots" })).toHaveCount(0);
+  expect((await request.get("/book/squash")).status()).toBe(404);
 });
 
 test("books a two-hour pickleball slot end to end and locks it", async ({ page, consoleErrors }) => {
   await page.goto("/");
   // The court card hands its court to the booking flow.
-  await page.locator("#courts article", { has: page.getByRole("heading", { name: "Pickleball Court 1" }) }).getByRole("button", { name: "Book Pickleball Court 1" }).click();
+  await page.locator("#courts article", { has: page.getByRole("heading", { name: "Pickleball Court 1" }) }).getByRole("link", { name: "Book Pickleball Court 1" }).click();
+  await expect(page).toHaveURL(/\/book\/pickleball\?court=pickleball-court-1/);
   const book = page.locator("#book");
   await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Pickleball Court 1/ })).toHaveAttribute("aria-pressed", "true");
   await chooseSlot(page, { sport: "Pickleball", court: "Pickleball Court 1", date: D2, duration: "2 hours", start: "7:00 PM" });
@@ -119,9 +195,13 @@ test("books a two-hour pickleball slot end to end and locks it", async ({ page, 
   await expect(page.getByRole("link", { name: "Add to calendar" })).toBeVisible();
 
   // The slot is gone for everyone else, on this court only.
-  await page.goto("/#book");
-  await chooseSlot(page, { sport: "Pickleball", court: "Pickleball Court 2", date: D2, duration: "1 hour", start: "7:00 PM" });
+  await page.goto("/book/pickleball");
   await book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Pickleball Court 1/ }).click();
+  await book.locator(`[data-date="${D2}"]`).click();
+  await book.getByRole("group", { name: "Duration" }).getByRole("button", { name: "2 hours" }).click();
+  await expect(book.getByRole("button", { name: /^6:00 PM to 7:00 PM, Next hour unavailable/ })).toBeDisabled(); // 6–8 PM would overlap
+  await expect(book.getByRole("button", { name: /^9:00 PM to 11:00 PM, ₹700, available/ })).toBeEnabled();
+  await book.getByRole("group", { name: "Duration" }).getByRole("button", { name: "1 hour" }).click();
   for (const t of ["7:00 PM", "8:00 PM"]) {
     const slot = book.getByRole("button", { name: new RegExp(`^${t} to`) });
     await expect(slot).toBeDisabled();
@@ -156,7 +236,7 @@ test("closing checkout doesn't confirm; choosing another slot releases the hold"
 
 test("Razorpay webhook confirms a payment, ignores duplicates and rejects bad signatures", async ({ request }) => {
   const availability = await (await request.get(`/api/availability?date=${D3}&duration=60&sport=pickleball`)).json();
-  const courtId = availability.courts[1].courtId as string;
+  const courtId = availability.courts[0].courtId as string;
   const created = await request.post("/api/bookings", {
     headers: { Origin: E2E.baseURL },
     data: { courtId, date: D3, startMinute: 8 * 60, duration: 60, name: "Webhook Payer", email: "wh@example.com", phone: "+91 91234 56789" },
@@ -194,6 +274,18 @@ test("guards: tampered prices are ignored and booking pages need their access to
   expect(checkout.amount).toBe(50_000); // ₹500, computed by the server
   expect((await request.get(`/api/bookings/${code}?t=wrong-token-value`)).status()).toBe(404);
   expect((await request.get(`/booking/${code}`)).status()).toBe(404);
+  // A coming-soon court and a court of another sport are refused, whatever the request says.
+  const pool = new Pool({ connectionString: process.env.E2E_DATABASE_URL, max: 1 });
+  const { rows } = await pool.query<{ id: string }>("SELECT id FROM courts WHERE slug = 'pickleball-court-2'");
+  await pool.end();
+  const base = { date: D3, startMinute: 11 * 60, duration: 60, name: "Early Bird", email: "eb@example.com", phone: "9876543210" };
+  const soon = await request.post("/api/bookings", { headers: { Origin: E2E.baseURL }, data: { ...base, courtId: rows[0]!.id } });
+  expect(soon.status()).toBe(409);
+  expect((await soon.json()).error).toMatch(/coming soon/);
+  const monthlySoon = await request.post("/api/bookings", { headers: { Origin: E2E.baseURL }, data: { ...base, type: "monthly", courtId: rows[0]!.id, startDate: D3, months: 1 } });
+  expect(monthlySoon.status()).toBeGreaterThanOrEqual(400);
+  const wrongSport = await request.post("/api/bookings", { headers: { Origin: E2E.baseURL }, data: { ...base, courtId, sport: "basketball" } });
+  expect(wrongSport.status()).toBe(422);
   // Cross-site requests are refused.
   const cross = await request.post("/api/bookings", { headers: { Origin: "https://evil.example" }, data: {} });
   expect(cross.status()).toBe(403);
@@ -264,13 +356,19 @@ test("monthly booking: plan prices, the 3-day opening rule on the page and in th
   const opensOn = new Date(Date.UTC(y, m, 1) - 3 * 86_400_000).toISOString().slice(0, 10);
   const open = today >= opensOn;
 
-  await page.goto("/?type=monthly&court=badminton-court-1#book");
+  await page.goto("/book/badminton?court=badminton-court-1&plan=1");
   const book = page.locator("#book");
-  await expect(book.getByRole("group", { name: "Booking type" }).getByRole("button", { name: /Monthly booking/ })).toHaveAttribute("aria-pressed", "true");
   const plans = book.getByRole("group", { name: "Monthly plan" });
+  await expect(plans.getByRole("button", { name: /1 Month/ })).toHaveAttribute("aria-pressed", "true");
   await expect(plans.getByRole("button", { name: /1 Month/ })).toContainText("₹7,000");
   await expect(plans.getByRole("button", { name: /3 Months/ })).toContainText("₹19,500");
   await expect(plans.getByRole("button", { name: /3 Months/ })).toContainText("Save ₹1,500");
+  await expect(plans.getByRole("button", { name: /6 Months/ })).toContainText("₹37,500");
+  await expect(plans.getByRole("button", { name: /12 Months/ })).toContainText("₹72,000");
+  await plans.getByRole("button", { name: /12 Months/ }).click();
+  await expect(page).toHaveURL(/plan=12/);
+  await expect(page.getByRole("complementary", { name: "Booking summary" })).toContainText("12 months");
+  await plans.getByRole("button", { name: /1 Month/ }).click();
   if (open) await expect(book.getByRole("button", { name: /^7:00 AM to 8:00 AM, ₹7,000, available/ })).toBeEnabled();
   else await expect(book).toContainText("isn't open for booking yet");
 
@@ -279,11 +377,23 @@ test("monthly booking: plan prices, the 3-day opening rule on the page and in th
   const res = await request.post("/api/bookings", {
     data: { type: "monthly", courtId: courts.courts[0].courtId, startDate: next, months: 1, startMinute: 420, name: "Month Player", email: "m@example.com", phone: "9876543210", total: 100 },
   });
+  const year = await request.post("/api/bookings", {
+    data: { type: "monthly", courtId: courts.courts[0].courtId, startDate: next, months: 12, startMinute: 480, name: "Year Player", email: "y@example.com", phone: "9876543210", total: 100 },
+  });
   if (open) {
     expect(res.status()).toBe(201);
     expect((await res.json()).amount).toBe(700_000);
+    expect(year.status()).toBe(201);
+    expect((await year.json()).amount).toBe(7_200_000); // the 12-month rate-card price, from the server
   } else {
     expect(res.status()).toBe(422);
     expect((await res.json()).error).toMatch(/opens on/);
+    expect(year.status()).toBe(422);
   }
+  // Plan lengths other than 1, 3, 6 or 12 months are refused.
+  const odd = await request.post("/api/bookings", {
+    data: { type: "monthly", courtId: courts.courts[0].courtId, startDate: next, months: 2, startMinute: 540, name: "Odd Player", email: "o@example.com", phone: "9876543210" },
+  });
+  expect(odd.status()).toBe(422);
+  expect(JSON.stringify(await odd.json())).toMatch(/1, 3, 6 or 12/);
 });

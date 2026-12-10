@@ -17,7 +17,8 @@ import { refreshPublicPages } from "@/server/cache";
 import { DomainError } from "@/server/errors";
 import { rateLimit } from "@/server/security";
 import { cancelBooking, createBlock, deleteBlock, refundCancelledBooking, updateBookingHours, updateCourt } from "@/server/services/admin";
-import { formatMinutes } from "@/lib/format";
+import { describeHours } from "@/lib/booking/rules";
+import { COURT_STATUSES } from "@/lib/court-status";
 import { emailSchema, isoDate, uuid } from "@/lib/validation";
 import { formObject, toActionError, type ActionResult } from "./result";
 
@@ -218,7 +219,7 @@ const courtSchema = z.object({
   courtId: uuid,
   description: optionalLine(400),
   surface: optionalLine(80),
-  status: z.enum(["ACTIVE", "MAINTENANCE", "INACTIVE"]),
+  status: z.enum(COURT_STATUSES),
   price1h: hourlyPrice,
   price2h: hourlyPrice,
   monthlyPrice1m: monthlyPrice,
@@ -256,7 +257,7 @@ export async function updateBookingHoursAction(_prev: ActionResult | null, formD
     const { hours, outsideCodes } = await updateBookingHours(input, admin.id);
     revalidatePath("/admin", "layout");
     refreshPublicPages();
-    const range = `${formatMinutes(hours.openMinute)} – ${formatMinutes(hours.closeMinute % (24 * 60))}`;
+    const range = describeHours(hours);
     return {
       ok: true,
       message: outsideCodes.length

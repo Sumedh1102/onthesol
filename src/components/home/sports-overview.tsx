@@ -2,6 +2,7 @@ import { ArrowRight, Info } from "lucide-react";
 import Image from "next/image";
 import facilityHall from "@/assets/images/facility-hall.webp";
 import { BookLink } from "@/components/booking/selection-context";
+import { ComingSoonBadge } from "@/components/booking/coming-soon-badge";
 import { SportIcon } from "@/components/booking/sport-icon";
 import { sportContent } from "@/content/sports";
 import { formatMoney } from "@/lib/format";
@@ -11,8 +12,10 @@ import { SectionHeading } from "./section-heading";
 
 /**
  * Every sport the academy offers, from the database: one card each with its picture, a line
- * about it and the lowest hourly price. Sports without written copy (added later in the
- * database) use their database description and the facility photo.
+ * about it and the lowest hourly price, linking to the sport's own booking page. A sport with no
+ * open court yet (e.g. Table Tennis) shows a "Coming soon" badge and no count or price. Sports
+ * without written copy (added later in the database) use their database description and the
+ * facility photo.
  */
 export function SportsOverview({ sports, courts }: { sports: PublicSport[]; courts: PublicCourt[] }) {
   return (
@@ -25,28 +28,37 @@ export function SportsOverview({ sports, courts }: { sports: PublicSport[]; cour
           intro="Choose your game, book your court and play at your convenience — by the hour or with a monthly rental."
         />
 
-        <ul className={cn("mt-14 grid gap-6", sports.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3")}>
+        <ul className={cn("mt-14 grid gap-6", sports.length === 2 ? "sm:grid-cols-2" : sports.length === 3 ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 xl:grid-cols-4")}>
           {sports.map((sport) => {
             const content = sportContent(sport.slug);
-            const list = courts.filter((c) => c.sport.slug === sport.slug && c.status !== "INACTIVE");
+            const list = courts.filter((c) => c.sport.slug === sport.slug && c.status === "ACTIVE");
             const from = list.length ? Math.min(...list.map((c) => c.price1h)) : null;
             const summary = content?.headline ?? sport.tagline ?? sport.description ?? `${sport.name} courts for casual play and training.`;
             return (
               <li key={sport.slug} id={`sport-${sport.slug}`} className="scroll-mt-24">
-                <BookLink sport={sport.slug} aria-label={`Book ${sport.name}${from ? ` — from ${formatMoney(from)} an hour` : ""}`} className="card card-hover group flex h-full flex-col overflow-hidden">
+                <BookLink
+                  sport={sport.slug}
+                  aria-label={sport.comingSoon ? `${sport.name} — coming soon` : `Book ${sport.name}${from ? ` — from ${formatMoney(from)} an hour` : ""}`}
+                  className="card card-hover group flex h-full flex-col overflow-hidden"
+                >
                   <div className="relative aspect-[16/10] overflow-hidden bg-ink">
                     <Image
                       src={content?.image ?? facilityHall}
                       alt={content?.imageAlt ?? `${sport.name} at the academy (illustration)`}
                       fill
-                      sizes="(min-width: 1024px) 31vw, (min-width: 640px) 46vw, 100vw"
+                      sizes="(min-width: 1280px) 23vw, (min-width: 1024px) 31vw, (min-width: 640px) 46vw, 100vw"
                       placeholder="blur"
                       style={{ objectPosition: content?.focus ?? "50% 50%" }}
                       className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
                     />
-                    <span className="absolute top-3 left-3 rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-ink shadow-sm">
-                      {sport.courtCount} {sport.courtCount === 1 ? "court" : "courts"}
-                    </span>
+                    {sport.comingSoon ? (
+                      <ComingSoonBadge className="absolute top-3 left-3" />
+                    ) : (
+                      <span className="absolute top-3 left-3 rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-ink shadow-sm">
+                        {sport.bookableCount} {sport.bookableCount === 1 ? "court" : "courts"}
+                        {sport.comingSoonCount ? <span className="font-semibold text-neon-ink"> · {sport.comingSoonCount} coming soon</span> : null}
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-1 items-start gap-4 p-5 sm:p-6">
                     <SportIcon sport={sport.slug} className="mt-0.5 size-9 shrink-0 text-neon" />
@@ -59,7 +71,9 @@ export function SportsOverview({ sports, courts }: { sports: PublicSport[]; cour
                           {content.notice}
                         </p>
                       ) : null}
-                      {from ? (
+                      {sport.comingSoon ? (
+                        <p className="mt-4 text-sm font-semibold text-neon-ink">Booking opens soon</p>
+                      ) : from ? (
                         <p className="mt-4 text-sm text-muted">
                           From <span className="tabular text-lg font-extrabold text-ink">{formatMoney(from)}</span> / hour
                         </p>

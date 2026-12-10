@@ -17,10 +17,26 @@ export type PublicCourt = RateCardCourt & {
   next: { date: string; startMinute: number } | null;
 };
 
-export type PublicSport = { slug: string; name: string; tagline: string | null; description: string | null; courtCount: number };
+export type PublicSport = {
+  slug: string;
+  name: string;
+  tagline: string | null;
+  description: string | null;
+  /** Courts listed on the website (including "coming soon" ones). */
+  courtCount: number;
+  /** Courts customers can book now (ACTIVE). */
+  bookableCount: number;
+  /** Courts listed as coming soon. */
+  comingSoonCount: number;
+  /**
+   * No court of this sport is open (none set up yet, e.g. Table Tennis, or all coming soon):
+   * the sport is shown with a "Coming soon" badge and can't be booked.
+   */
+  comingSoon: boolean;
+};
 
 /**
- * Everything the home page needs: the sports and courts (rate card + live availability), the
+ * Everything the home page and the sport booking pages need: the sports and courts (rate card + live availability), the
  * booking window and hours. Sports come from the database, so adding one in the database adds
  * it to the site — nothing assumes a fixed number of sports.
  */
@@ -59,9 +75,19 @@ export async function getHomeData() {
       next: snap?.next ?? null,
     };
   });
-  const sportList: PublicSport[] = sportRows
-    .map((s) => ({ ...s, courtCount: courtList.filter((c) => c.sport.slug === s.slug).length }))
-    .filter((s) => s.courtCount > 0);
+  // Every active sport is listed. A sport without an open court (no courts configured yet, or
+  // only "coming soon" ones) is shown as coming soon — no court count or price is invented.
+  const sportList: PublicSport[] = sportRows.map((s) => {
+    const list = courtList.filter((c) => c.sport.slug === s.slug);
+    const open = list.filter((c) => c.status === "ACTIVE" || c.status === "MAINTENANCE").length;
+    return {
+      ...s,
+      courtCount: list.length,
+      bookableCount: list.filter((c) => c.status === "ACTIVE").length,
+      comingSoonCount: list.filter((c) => c.status === "COMING_SOON").length,
+      comingSoon: open === 0,
+    };
+  });
   return {
     sports: sportList,
     courts: courtList,

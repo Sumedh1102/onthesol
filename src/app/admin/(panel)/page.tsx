@@ -4,6 +4,7 @@ import { PageHeader, Panel } from "@/components/admin/page-header";
 import { ScheduleGrid } from "@/components/admin/schedule-grid";
 import { BookingStatusBadge, PaymentStatusBadge } from "@/components/admin/status-badge";
 import { Badge } from "@/components/ui/badge";
+import { COURT_STATUS_LABEL } from "@/lib/court-status";
 import { bookingDateLabel, bookingKindLabel } from "@/lib/booking/describe";
 import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 import { getOverview } from "@/server/queries/admin";
@@ -84,7 +85,7 @@ export default async function AdminOverviewPage() {
                 <Link href={`/admin/courts/${c.slug}`} className="underline underline-offset-2">
                   {c.name}
                 </Link>{" "}
-                ({c.status === "MAINTENANCE" ? "maintenance" : "inactive"})
+                ({COURT_STATUS_LABEL[c.status].toLowerCase()})
               </span>
             ))}
             . They can&apos;t be booked by the hour or by the month.

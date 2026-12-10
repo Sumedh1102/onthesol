@@ -62,10 +62,14 @@ export function webhookSignature(body: string) {
   return createHmac("sha256", E2E.webhookSecret).update(body).digest("hex");
 }
 
-/** Steps 1–5 of the booking wizard. */
+/**
+ * Sport → Court → Date → Duration → Time slot. On a sport's own page (/book/<sport>) the sport is
+ * fixed and its step is skipped.
+ */
 export async function chooseSlot(page: Page, opts: { sport: string; court: string; date: string; duration: "1 hour" | "2 hours"; start: string }) {
   const book = page.locator("#book");
-  await book.getByRole("group", { name: "Sport" }).getByRole("button", { name: new RegExp(opts.sport, "i") }).click();
+  const sports = book.getByRole("group", { name: "Sport" });
+  if (await sports.count()) await sports.getByRole("button", { name: new RegExp(opts.sport, "i") }).click();
   await book.getByRole("group", { name: "Court" }).getByRole("button", { name: new RegExp(opts.court) }).click();
   await book.locator(`[data-date="${opts.date}"]`).click();
   await book.getByRole("group", { name: "Duration" }).getByRole("button", { name: opts.duration }).click();

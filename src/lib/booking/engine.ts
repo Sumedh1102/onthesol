@@ -6,6 +6,7 @@
  * for a two-hour booking (a package price — not twice the hourly price). They are the same at
  * every time of day; there is no peak surcharge.
  */
+import type { CourtStatusValue } from "@/lib/court-status";
 import { rangesOverlap } from "@/lib/time";
 import { DEFAULT_BOOKING_HOURS, startTimes, type BookingHours, type Duration } from "./rules";
 
@@ -30,7 +31,7 @@ export type CourtForAvailability = CourtRates & {
   slug: string;
   name: string;
   sportSlug: string;
-  status: "ACTIVE" | "MAINTENANCE" | "INACTIVE";
+  status: CourtStatusValue;
 };
 
 export type OccupiedRange = { courtId: string; startMinute: number; endMinute: number; held: boolean };
@@ -113,7 +114,8 @@ export function computeAvailability(input: AvailabilityInput) {
   const hours = input.hours ?? DEFAULT_BOOKING_HOURS;
   const times = startTimes(input.duration, hours).map((s) => ({ startMinute: s, endMinute: s + input.duration }));
   const courts = input.courts
-    .filter((c) => c.status !== "INACTIVE")
+    // Inactive courts are hidden and "coming soon" courts can't be booked yet: neither has slots.
+    .filter((c) => c.status === "ACTIVE" || c.status === "MAINTENANCE")
     .map<CourtAvailability>((court) => {
       const bookings = input.bookings.filter((b) => b.courtId === court.id);
       const blocks = input.blocks.filter((b) => b.courtId === court.id);

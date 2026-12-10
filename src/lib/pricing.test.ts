@@ -104,6 +104,14 @@ describe("tariffRows", () => {
     expect(result.find((r) => r.sportSlug === "pickleball")!.courts.map((c) => c.bookable)).toEqual([true, false]);
   });
 
+  it("marks coming-soon courts and keeps them out of the lowest price", () => {
+    const changed = catalogue.map((c) => (c.slug === "pickleball-court-2" ? { ...c, status: "COMING_SOON" as const } : c));
+    const pickleball = tariffRows(changed).find((r) => r.sportSlug === "pickleball")!;
+    expect(pickleball.courts.map((c) => [c.bookable, c.comingSoon])).toEqual([[true, false], [false, true]]);
+    const cheaper = changed.map((c) => (c.slug === "pickleball-court-2" ? { ...c, price1h: 10_000 } : c));
+    expect(lowestHourlyBySport(cheaper).pickleball).toBe(40_000);
+  });
+
   it("knows when a row has monthly plans", () => {
     expect(rows.every(hasMonthlyPlans)).toBe(true);
     expect(hasMonthlyPlans({ monthly: { monthlyPrice1m: null, monthlyPrice3m: null, monthlyPrice6m: null, monthlyPrice12m: null } })).toBe(false);

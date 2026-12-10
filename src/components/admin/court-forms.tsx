@@ -7,10 +7,13 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { createBlockAction, deleteBlockAction, updateBookingHoursAction, updateCourtAction } from "@/server/actions/admin";
 import type { BookingHours } from "@/lib/booking/rules";
 import { formatHour, formatMoney } from "@/lib/format";
+
+/** "6 AM" … "12 AM (midnight)" for the end-of-day mark. */
+const hourLabel = (m: number) => (m === 24 * 60 ? "12 AM (midnight)" : formatHour(m));
 import { MONTHLY_TERMS } from "@/lib/pricing";
 import { FormMessage, fieldError } from "./form-message";
 
-/** Hour marks from opening to closing, inclusive (e.g. 7 AM … 10 PM). */
+/** Hour marks from opening to closing, inclusive (e.g. 6 AM … 12 AM midnight). */
 function hourOptions(hours: BookingHours) {
   const out: number[] = [];
   for (let m = hours.openMinute; m <= hours.closeMinute; m += 60) out.push(m);
@@ -53,7 +56,7 @@ export function BlockForm({ courtId, today, hours }: { courtId: string; today: s
             <Select id="block-from" name="startMinute" defaultValue={String(defaultFrom)}>
               {HOURS.slice(0, -1).map((m) => (
                 <option key={m} value={m}>
-                  {formatHour(m)}
+                  {hourLabel(m)}
                 </option>
               ))}
             </Select>
@@ -62,7 +65,7 @@ export function BlockForm({ courtId, today, hours }: { courtId: string; today: s
             <Select id="block-to" name="endMinute" defaultValue={String(defaultFrom + 60)}>
               {HOURS.slice(1).map((m) => (
                 <option key={m} value={m}>
-                  {formatHour(m)}
+                  {hourLabel(m)}
                 </option>
               ))}
             </Select>
@@ -145,6 +148,7 @@ export function CourtSettingsForm({ court, upcoming, sportName }: { court: Court
         <Select id="court-status" name="status" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="ACTIVE">Active — bookable</option>
           <option value="MAINTENANCE">Maintenance — shown, not bookable</option>
+          <option value="COMING_SOON">Coming soon — shown with a badge, not bookable</option>
           <option value="INACTIVE">Inactive — hidden from the website</option>
         </Select>
       </Field>
@@ -219,8 +223,8 @@ export function BookingHoursForm({ hours }: { hours: BookingHours }) {
     <form onSubmit={submitWithoutReset(dispatch)} className="space-y-4" noValidate>
       <FormMessage state={state} />
       <p className="text-sm text-muted">
-        Online bookings must start and end within these hours (every day). The defaults, 7 AM – 10 PM, still need to be confirmed with the facility. Changing them doesn&apos;t affect
-        existing bookings.
+        Online bookings must start and end within these hours (every day). The default is 6 AM – 12 AM (midnight): the last two-hour booking is 10 PM – 12 AM and the last one-hour
+        booking 11 PM – 12 AM. Changing them doesn&apos;t affect existing bookings.
       </p>
       <div className="grid gap-3 sm:max-w-md sm:grid-cols-2">
         <Field id="hours-open" label="First slot starts" error={fieldError(state, "openMinute")}>
@@ -236,7 +240,7 @@ export function BookingHoursForm({ hours }: { hours: BookingHours }) {
           <Select id="hours-close" name="closeMinute" defaultValue={String(hours.closeMinute)}>
             {marks.slice(1).map((m) => (
               <option key={m} value={m}>
-                {m === 24 * 60 ? "Midnight" : formatHour(m)}
+                {hourLabel(m)}
               </option>
             ))}
           </Select>

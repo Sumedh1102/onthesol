@@ -57,6 +57,13 @@
       "when": 1796218165828,
       "tag": "0007_monthly_bookings",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797000000000,
+      "tag": "0008_operating_hours_plans",
+      "breakpoints": true
     }
   ]
 }

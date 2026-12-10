@@ -35,7 +35,7 @@ export function SportsHero({ sports, hours }: { sports: { slug: string; name: st
     { icon: CalendarCheck, title: "Online booking", body: "Book and pay in a few taps" },
     { icon: Radio, title: "Live availability", body: `Real-time slots · ${describeHours(hours)}` },
     { icon: Trophy, title: "Multiple sports", body: sports.map((s) => s.name).join(" · ") || "Courts for every game" },
-    { icon: CalendarRange, title: "Hourly or monthly", body: "1–2 hours, or 1 and 3-month rentals" },
+    { icon: CalendarRange, title: "Hourly or monthly", body: "1–2 hours, or 1, 3, 6 & 12-month rentals" },
   ];
   return (
     <section id="top" aria-labelledby="hero-title">

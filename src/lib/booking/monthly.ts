@@ -3,9 +3,11 @@
  * the booking UI. The database mirrors the shape rules (whole calendar months, a 1-hour slot,
  * Monday–Saturday days) in drizzle/0007_monthly_bookings.sql; keep them in sync.
  *
- * - A rental is the same 1-hour slot every Monday–Saturday for 1 or 3 whole calendar months
- *   (Sundays stay open for hourly bookings — the rate card's "Monday to Saturday").
- * - Prices are the court's rate-card monthly prices (monthly_price_1m / monthly_price_3m).
+ * - A rental is the same 1-hour slot every Monday–Saturday for 1, 3, 6 or 12 whole calendar
+ *   months (Sundays stay open for hourly bookings — the rate card's "Monday to Saturday").
+ *   6 and 12 months are the long-term plans.
+ * - Prices are the court's rate-card plan prices (monthly_price_1m / 3m / 6m / 12m in the
+ *   database). A plan whose price isn't set on a court can't be booked on that court.
  * - Booking for a month opens 3 calendar days before it begins (Asia/Kolkata) and closes when
  *   the month begins, so customers never pay for days that have already gone.
  *   January 2027 opens on 29 December 2026; March 2027 on 26 February 2027.
@@ -16,7 +18,17 @@ import { addDays, addMonths, dayOfWeek, dateRange, endOfMonth, startOfMonth } fr
 export const MONTHLY_PLANS = [
   { months: 1, key: "monthlyPrice1m", label: "1 Month" },
   { months: 3, key: "monthlyPrice3m", label: "3 Months" },
+  { months: 6, key: "monthlyPrice6m", label: "6 Months" },
+  { months: 12, key: "monthlyPrice12m", label: "12 Months" },
 ] as const;
+
+/** Plan lengths in months, e.g. for validation messages: [1, 3, 6, 12]. */
+export const PLAN_MONTHS = MONTHLY_PLANS.map((p) => p.months);
+
+/** "1 month" / "12 months". */
+export function planLabel(months: number): string {
+  return `${months} ${months === 1 ? "month" : "months"}`;
+}
 
 export type MonthlyPlanMonths = (typeof MONTHLY_PLANS)[number]["months"];
 export type MonthlyPriceKey = (typeof MONTHLY_PLANS)[number]["key"];

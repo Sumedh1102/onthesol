@@ -3,9 +3,11 @@
 import { ArrowRight } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
-import { useBookingSelection } from "@/components/booking/selection-context";
+import Link from "next/link";
+import { ComingSoonBadge } from "@/components/booking/coming-soon-badge";
 import { LiveDot } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
+import { sportBookingPath } from "@/lib/booking/links";
 import { formatDate, formatMinutes, formatMoney } from "@/lib/format";
 import { addDays } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -15,6 +17,7 @@ import { courtImage, courtImageAlt } from "./court-images";
 
 /** Plain-language live availability from the real booking data. */
 function availabilityText(court: PublicCourt, today: string) {
+  if (court.status === "COMING_SOON") return { live: false, text: "Coming soon — not bookable yet" };
   if (court.status === "MAINTENANCE") return { live: false, text: "Closed for maintenance" };
   if (court.freeToday > 0 && court.next?.date === today) {
     return { live: true, text: `${court.freeToday} ${court.freeToday === 1 ? "hour" : "hours"} free today · next ${formatMinutes(court.next.startMinute)}` };
@@ -28,7 +31,7 @@ function availabilityText(court: PublicCourt, today: string) {
 }
 
 export function CourtCard({ court, today }: { court: PublicCourt; today: string }) {
-  const { bookCourt } = useBookingSelection();
+  const soon = court.status === "COMING_SOON";
   const availability = availabilityText(court, today);
   const number = court.name.match(/(\d+)$/)?.[1];
   return (
@@ -40,10 +43,11 @@ export function CourtCard({ court, today }: { court: PublicCourt; today: string 
           fill
           sizes="(min-width: 1024px) 31vw, (min-width: 640px) 46vw, 100vw"
           placeholder="blur"
-          className="object-cover object-[center_80%] transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+          className={cn("object-cover object-[center_80%] transition-transform duration-700 ease-out group-hover:scale-[1.03]", soon && "saturate-[.55]")}
         />
         <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-ink-2/85 to-transparent" />
         <span className="eyebrow absolute top-3 left-3 rounded-full bg-white/95 px-3 py-1.5 text-[0.65rem] text-ink shadow-sm">{court.sport.name}</span>
+        {soon ? <ComingSoonBadge className="absolute top-3 right-3" /> : null}
         {number ? (
           <span aria-hidden className="display-hero absolute right-4 bottom-3 text-[2.8rem] leading-none text-white/90">
             {number.padStart(2, "0")}
@@ -74,9 +78,15 @@ export function CourtCard({ court, today }: { court: PublicCourt; today: string 
                 <dd className="tabular text-lg font-bold">{formatMoney(court.price2h)}</dd>
               </div>
             </dl>
-            <Button variant="dark" onClick={() => bookCourt(court.slug)} disabled={court.status !== "ACTIVE"} aria-label={`Book ${court.name}`}>
-              Book this court <ArrowRight aria-hidden className="size-4" />
-            </Button>
+            {court.status === "ACTIVE" ? (
+              <Link href={sportBookingPath(court.sport.slug, { court: court.slug })} className={buttonClass({ variant: "dark", size: "md" })} aria-label={`Book ${court.name}`}>
+                Book this court <ArrowRight aria-hidden className="size-4" />
+              </Link>
+            ) : (
+              <Button variant="dark" disabled aria-label={`${court.name} — ${soon ? "coming soon" : "not bookable right now"}`}>
+                {soon ? "Coming soon" : "Unavailable"}
+              </Button>
+            )}
           </div>
         </div>
       </div>

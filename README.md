@@ -28,9 +28,10 @@ site never assumes a fixed number), live court availability, the full
 on phones), about the academy with its coaching credentials, the booking flow, contact details,
 and policy pages. No account is needed to book.
 
-**Booking flow** — booking type (hourly or monthly) → sport → court (with surface, live
-availability and prices) → hourly: date → 1 or 2 hours → time slot; monthly: 1 or 3-month plan →
-the upcoming calendar month → a daily 1-hour slot (Monday–Saturday, free on every playing day) →
+**Booking flow** — sport (each sport also has its own page, `/book/<sport>`) → court (with
+surface, live availability and prices; "coming soon" courts are shown but can't be chosen) →
+date → duration: 1 or 2 hours, or a 1, 3, 6 or 12-month plan → time slot from one list,
+6:00 AM – 12:00 AM; monthly plans run over the upcoming calendar month(s) with a daily 1-hour slot (Monday–Saturday, free on every playing day) →
 name, email, mobile → summary → pay with Razorpay → confirmation page with reference, calendar
 file and print view. Monthly booking for a month opens 3 days before it begins (Asia/Kolkata); a
 2-hour booking reserves both hours, so the next booking can start when it ends. Hourly and
@@ -69,7 +70,7 @@ change.
 | Rule | Where it's enforced |
 | --- | --- |
 | 2 badminton, 2 pickleball, 1 basketball court (stable slugs) | catalogue (`scripts/lib/catalogue.ts`) |
-| Bookings within the online booking hours (setting; default 7:00 AM – 10:00 PM) | `src/lib/booking/rules.ts` + DB trigger (both read the `booking` settings row) |
+| Bookings within the online booking hours (setting; default 6:00 AM – 12:00 AM (midnight)) | `src/lib/booking/rules.ts` + DB trigger (both read the `booking` settings row) |
 | 1- or 2-hour bookings, starting on the hour | rules + DB trigger |
 | Price = the court's 1-hour or 2-hour rate-card price, at any time of day | booking engine (`priceForDuration`), computed on the server |
 | No overlapping active bookings on the same court | court row lock + `bookings_no_overlap` EXCLUDE constraint |
@@ -175,7 +176,7 @@ These tests don't replace a test-mode payment with real Razorpay keys before goi
   are `[placeholders]` (shown as such on the site and never linked) because the rate card
   doesn't include them. Monthly-plan and coaching "Enquire" buttons use the email (or phone)
   once it is set, and the contact section until then.
-- **Online booking hours** (default 7 AM – 10 PM) — set the confirmed hours in `/admin/courts`.
+- **Online booking hours** (default 6 AM – 12 AM midnight) — set the confirmed hours in `/admin/courts`.
 - **Badminton academy sessions** — the earlier demo closed badminton 5–7 PM; it's no longer
   enforced. If the academy confirms a closure, add it as blocks in `/admin/courts`.
 - **Number of pickleball courts** — the booking system has two; the site doesn't advertise a
