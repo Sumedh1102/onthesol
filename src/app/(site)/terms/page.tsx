@@ -20,7 +20,7 @@ export default function TermsPage() {
           <li>Courts can be booked online for one or two hours, starting on the hour, within the online booking hours shown on the booking page.</li>
           <li>The price of a booking is the court&apos;s published one-hour or two-hour rental price, shown before you pay. The two-hour price is a package price for two consecutive hours.</li>
           <li>Pickleball rentals include paddles. Balls need to be purchased separately.</li>
-          <li>Monthly rental plans (1, 3, 6 or 12 months) are valid Monday to Saturday and are arranged directly with the academy; they are not sold through online checkout.</li>
+          <li>Monthly and long-term rental plans (1, 3, 6 or 12 months) reserve the same one-hour slot every Monday to Saturday for whole calendar months, starting on the 1st of a month. They are booked and paid online; booking for a month opens 3 days before it begins.</li>
           <li>Timings and availability are subject to change. Advance booking is recommended.</li>
           <li>A booking reserves one court for the booked time only. Please arrive on time; the court must be vacated at the end of your slot.</li>
           <li>A booking is confirmed only once payment has been verified. Bring your booking reference.</li>

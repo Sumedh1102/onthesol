@@ -9,6 +9,7 @@ import { SportsHero } from "@/components/home/sports-hero";
 import { PlayCta } from "@/components/home/play-cta";
 import { SportsOverview } from "@/components/home/sports-overview";
 import { isPlaceholder, site } from "@/content/site";
+import { parsePlan } from "@/lib/booking/plan";
 import { courtDisplayName, tariffRows } from "@/lib/pricing";
 import { getHomeData } from "@/server/queries/public";
 
@@ -40,22 +41,22 @@ function structuredData(data: Awaited<ReturnType<typeof getHomeData>>) {
     description: site.description,
     url: site.url,
     image: `${site.url}/opengraph-image.jpg`,
-    sport: data.sports.map((s) => s.name),
+    sport: data.sports.filter((s) => !s.comingSoon).map((s) => s.name),
     ...(isPlaceholder(site.contact.phone) ? {} : { telephone: site.contact.phones.map((p) => p.replace(/\s/g, "")) }),
     openingHoursSpecification: site.openingHours.map((h) => ({ "@type": "OpeningHoursSpecification", dayOfWeek: h.days, opens: h.opens, closes: h.closes })),
     ...(isPlaceholder(site.contact.email) ? {} : { email: site.contact.email }),
     ...(address.length ? { address: { "@type": "PostalAddress", streetAddress: address.join(", "), addressCountry: "IN" } } : {}),
-    amenityFeature: data.courts.map((c) => ({ "@type": "LocationFeatureSpecification", name: courtDisplayName(c), value: true })),
+    amenityFeature: data.courts.filter((c) => c.status !== "COMING_SOON").map((c) => ({ "@type": "LocationFeatureSpecification", name: courtDisplayName(c), value: true })),
     makesOffer: offers,
   };
 }
 
 export default async function HomePage({ searchParams }: PageProps<"/">) {
-  const { court, sport, type } = await searchParams;
+  const { court, sport, type, plan } = await searchParams;
   const data = await getHomeData();
   const initialCourt = typeof court === "string" ? court : null;
   const initialSport = typeof sport === "string" && data.sports.some((s) => s.slug === sport) ? sport : null;
-  const initialType = type === "monthly" ? "monthly" : "hourly";
+  const initialPlan = parsePlan(plan, type);
   const jsonLd = JSON.stringify(structuredData(data)).replace(/</g, "\\u003c");
 
   return (
@@ -89,11 +90,12 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
             id="book-title"
             eyebrow="Book a court"
             title="Find Your Slot"
-            intro="Book by the hour, or reserve the same slot every week for a month or three. You'll pay securely with Razorpay, and your court is confirmed the moment the payment is verified."
+            intro="Choose a sport, court, date, duration and time — by the hour, or the same slot every Monday to Saturday for 1, 3, 6 or 12 months. You'll pay securely with Razorpay, and your court is confirmed the moment the payment is verified."
             className="mb-12"
           />
           <BookingWizard
             courts={data.courts}
+            sports={data.sports}
             today={data.window.today}
             lastDate={data.window.lastDate}
             holdMinutes={data.holdMinutes}
@@ -101,7 +103,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
             paymentsEnabled={data.paymentsEnabled}
             initialCourtSlug={initialCourt}
             initialSportSlug={initialSport}
-            initialType={initialType}
+            initialPlan={initialPlan}
           />
         </div>
       </section>

@@ -28,6 +28,7 @@ const ADMIN_ONLY_PERMISSIONS = [
   "hours.edit",
   "staff.manage",
   "activity.view",
+  "offers.manage", // promotional discounts
 ] as const;
 
 export type Permission = (typeof SUPERVISOR_PERMISSIONS)[number] | (typeof ADMIN_ONLY_PERMISSIONS)[number];
@@ -42,13 +43,14 @@ export function can(role: unknown, permission: Permission): boolean {
   return isStaffRole(role) && GRANTS[role].has(permission);
 }
 
-export type NavItem = { href: string; label: string; icon: "overview" | "bookings" | "courts" | "payments" | "staff" | "activity" | "account"; permission: Permission };
+export type NavItem = { href: string; label: string; icon: "overview" | "bookings" | "courts" | "offers" | "payments" | "staff" | "activity" | "account"; permission: Permission };
 
 /** Sidebar entries in display order; an entry shows only for roles holding its permission. */
 export const ADMIN_NAV: readonly NavItem[] = [
   { href: "/admin", label: "Overview", icon: "overview", permission: "dashboard.view" },
   { href: "/admin/bookings", label: "Bookings", icon: "bookings", permission: "bookings.view" },
   { href: "/admin/courts", label: "Courts", icon: "courts", permission: "courts.view" },
+  { href: "/admin/offers", label: "Offers & Discounts", icon: "offers", permission: "offers.manage" },
   { href: "/admin/payments", label: "Payments", icon: "payments", permission: "payments.view" },
   { href: "/admin/staff", label: "Staff Management", icon: "staff", permission: "staff.manage" },
   { href: "/admin/activity", label: "Activity Log", icon: "activity", permission: "activity.view" },
@@ -60,7 +62,7 @@ export function navFor(role: unknown): NavItem[] {
 }
 
 /** Route prefixes only some roles may open (checked optimistically by the proxy, authoritatively by the pages). */
-export const ADMIN_ONLY_PATHS = ["/admin/staff", "/admin/activity"] as const;
+export const ADMIN_ONLY_PATHS = ["/admin/staff", "/admin/activity", "/admin/offers"] as const;
 
 export function isAdminOnlyPath(pathname: string): boolean {
   return ADMIN_ONLY_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));

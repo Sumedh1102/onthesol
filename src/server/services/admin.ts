@@ -173,6 +173,8 @@ export type CourtPatch = {
   /** Rate card (minor units): exact one-hour and two-hour prices, optional monthly plans. */
   price1h: number;
   price2h: number;
+  /** Package prices for 3, 4, … slots. */
+  longerPrices: number[];
   monthlyPrice1m: number | null;
   monthlyPrice3m: number | null;
   monthlyPrice6m: number | null;
@@ -185,14 +187,16 @@ export type CourtPatch = {
  * that was charged.
  */
 export async function updateCourt(courtId: string, patch: CourtPatch, actorId: string) {
-  if (patch.price1h < 100 || patch.price2h < 100) throw new DomainError("Hourly prices must be at least ₹1 (online payments can't be smaller).");
+  if (patch.price1h < 100 || patch.price2h < 100 || patch.longerPrices.some((p) => p < 100)) throw new DomainError("Hourly prices must be at least ₹1 (online payments can't be smaller).");
+  if (patch.longerPrices.length > 22) throw new DomainError("That's more longer-booking prices than the booking hours allow.");
   const [before] = await db.select().from(courts).where(eq(courts.id, courtId)).limit(1);
   if (!before) throw new DomainError("Court not found.", "NOT_FOUND", 404);
   const [row] = await db.update(courts).set(patch).where(eq(courts.id, courtId)).returning();
   if (!row) throw new DomainError("Court not found.", "NOT_FOUND", 404);
 
-  const changed = (keys: (keyof CourtPatch)[]) => Object.fromEntries(keys.filter((k) => before[k] !== patch[k]).map((k) => [k, { from: before[k], to: patch[k] }]));
-  const hourly = changed(["price1h", "price2h"]);
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const changed = (keys: (keyof CourtPatch)[]) => Object.fromEntries(keys.filter((k) => !same(before[k], patch[k])).map((k) => [k, { from: before[k], to: patch[k] }]));
+  const hourly = changed(["price1h", "price2h", "longerPrices"]);
   const monthly = changed(["monthlyPrice1m", "monthlyPrice3m", "monthlyPrice6m", "monthlyPrice12m"]);
   const who = { court: before.name };
   await audit(actorId, "court.update", "court", courtId, { ...who, ...patch });

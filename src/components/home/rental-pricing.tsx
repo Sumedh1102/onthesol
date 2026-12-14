@@ -40,11 +40,25 @@ function RowLabel({ row }: { row: TariffRow }) {
   );
 }
 
+/** "3 hours ₹1,450" for each longer package of a row (none when the court has none). */
+function LongerPackages({ row, className }: { row: TariffRow; className?: string }) {
+  if (!row.longerPrices.length) return null;
+  return (
+    <span className={cn("block text-[0.72rem] font-semibold text-muted", className)}>
+      {row.longerPrices.map((p, i) => (
+        <span key={i} className="block whitespace-nowrap">
+          {i + 3} hours <span className="tabular text-ink">{formatMoney(p)}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function bookTarget(row: TariffRow) {
   const bookable = row.courts.filter((c) => c.bookable);
   if (!bookable.length) return null;
   // A row that is one court of a sport books that court; a sport-wide row books the sport.
-  return row.courtLabel && bookable.length === 1 ? { court: bookable[0]!.slug } : { sport: row.sportSlug };
+  return row.courtLabel && bookable.length === 1 ? { sport: row.sportSlug, court: bookable[0]!.slug } : { sport: row.sportSlug };
 }
 
 /** Desktop: one aligned table with hourly and monthly column groups. */
@@ -52,7 +66,7 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
   return (
     <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-line bg-white shadow-[var(--shadow-card)] lg:block">
       <table className="w-full border-collapse text-left">
-        <caption className="sr-only">Court rental prices in Indian rupees: hourly rental (1 or 2 hours) and monthly rental plans (Monday to Saturday)</caption>
+        <caption className="sr-only">Court rental prices in Indian rupees: hourly rental (package prices for 1, 2 or more consecutive hours) and monthly rental plans (Monday to Saturday)</caption>
         <colgroup>
           <col className="w-[28%]" />
           <col span={2} className="bg-paper/70" />
@@ -70,7 +84,7 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
             </th>
             <th scope="colgroup" colSpan={4} className="border-l border-ink-line px-4 pt-4 pb-1 text-center">
               <span className="eyebrow">Monthly rental</span>
-              <span className="block text-[0.7rem] text-ink-subtle">Monday – Saturday · 1 &amp; 3 months online</span>
+              <span className="block text-[0.7rem] text-ink-subtle">Monday – Saturday · book online</span>
             </th>
             <th scope="col" rowSpan={2} className="border-l border-ink-line px-4">
               <span className="sr-only">Book</span>
@@ -105,6 +119,7 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
                 <td className="px-4 py-5 text-center">
                   <span className="tabular block text-xl font-bold">{formatMoney(row.price2h)}</span>
                   {saving > 0 ? <span className="mt-1 block text-[0.7rem] font-bold text-neon-ink">Save {formatMoney(saving)}</span> : null}
+                  <LongerPackages row={row} className="mt-1.5" />
                 </td>
                 {MONTHLY_TERMS.map((t, i) => (
                   <td key={t.key} className={cn("px-4 py-5 text-center", i === 0 && "border-l border-line")}>
@@ -118,7 +133,7 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
                       Book <ArrowRight aria-hidden className="size-3.5" />
                     </BookLink>
                   ) : (
-                    <span className="text-xs text-subtle">Unavailable</span>
+                    <span className="text-xs text-subtle">{row.courts.every((c) => c.comingSoon) ? "Coming soon" : "Unavailable"}</span>
                   )}
                 </td>
               </tr>
@@ -152,6 +167,11 @@ function PricingCards({ rows }: { rows: TariffRow[] }) {
                 </div>
               ))}
             </dl>
+            {row.longerPrices.length ? (
+              <div className="border-b border-line px-5 py-3">
+                <LongerPackages row={row} />
+              </div>
+            ) : null}
             <div className="px-5 pt-4 pb-5">
               <p className="eyebrow text-[0.66rem] text-subtle">Monthly · Mon – Sat</p>
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
@@ -175,7 +195,7 @@ function PricingCards({ rows }: { rows: TariffRow[] }) {
                   Book hourly <ArrowRight aria-hidden className="size-4" />
                 </BookLink>
               ) : (
-                <span className={buttonClass({ variant: "outline", size: "md" }, "pointer-events-none opacity-50")}>Unavailable</span>
+                <span className={buttonClass({ variant: "outline", size: "md" }, "pointer-events-none opacity-50")}>{row.courts.every((c) => c.comingSoon) ? "Coming soon" : "Unavailable"}</span>
               )}
             </div>
           </li>
@@ -194,7 +214,7 @@ export function RentalPricing({ courts }: { courts: PublicCourt[] }) {
           id="pricing-title"
           eyebrow="Court rentals"
           title="Court Rental Pricing"
-          intro="Book a court by the hour, or rent your regular slot for 1 or 3 months — both online. The same price applies at every time of day."
+          intro="Book a court by the hour, or rent your regular slot for 1, 3, 6 or 12 months — all online. The same price applies at every time of day."
         />
 
         <div className="mt-12">
@@ -207,7 +227,7 @@ export function RentalPricing({ courts }: { courts: PublicCourt[] }) {
             <p className="rounded-[var(--radius-card)] border border-dashed border-line-strong p-8 text-center text-muted">Prices will be published soon.</p>
           )}
         </div>
-        <p className="mt-4 text-xs text-subtle">All prices in Indian rupees. The two-hour price is a package price for two consecutive hours.</p>
+        <p className="mt-4 text-xs text-subtle">All prices in Indian rupees. Hourly prices are package prices for the whole booking (two consecutive hours cost the 2-hour price, not two 1-hour prices). Book as many consecutive hours as are free; a length without its own package is charged the best combination of the packages shown.</p>
 
         {/* Hourly or monthly: what to do next. */}
         <div className="mt-12 grid gap-5 md:grid-cols-2">
@@ -215,17 +235,17 @@ export function RentalPricing({ courts }: { courts: PublicCourt[] }) {
             <p className="eyebrow text-neon">Hourly rental</p>
             <h3 className="display mt-3 text-[1.75rem]">Book online in minutes</h3>
             <p className="mt-3 max-w-md text-sm leading-relaxed text-ink-muted">
-              Choose a sport, court, date and a one- or two-hour slot, and pay securely with Razorpay. Your court is confirmed as soon as the payment is verified.
+              Choose a sport, court, date and how many consecutive one-hour slots you need, and pay securely with Razorpay. Your court is confirmed as soon as the payment is verified.
             </p>
             <BookLink type="hourly" className={buttonClass({ variant: "primary", size: "lg" }, "mt-6")}>
               Book by the hour <ArrowRight aria-hidden className="size-4" />
             </BookLink>
           </div>
           <div className="card flex flex-col items-start p-6 sm:p-8">
-            <p className="eyebrow text-neon-ink">Monthly rental</p>
+            <p className="eyebrow text-neon-ink">Monthly &amp; long-term rental</p>
             <h3 className="display mt-3 text-[1.75rem]">Your slot, every week</h3>
             <p className="mt-3 max-w-md text-sm leading-relaxed text-muted">
-              Reserve the same hour every Monday to Saturday for 1 or 3 months and pay online. Booking for a month opens 3 days before it begins. For 6 or 12-month plans, get in touch.
+              Reserve the same hour every Monday to Saturday for 1, 3, 6 or 12 months and pay online. Rentals start on the 1st of the month; booking opens 3 days before it begins.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <BookLink type="monthly" className={buttonClass({ variant: "dark", size: "lg" })}>

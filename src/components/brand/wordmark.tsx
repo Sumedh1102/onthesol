@@ -1,40 +1,53 @@
 import Image from "next/image";
-import emblem from "@/assets/brand/on-the-sol-emblem.png";
+import logo from "@/assets/brand/on-the-sol-logo.jpg";
 import { site } from "@/content/site";
 import { cn } from "@/lib/utils";
 
-/** The academy's logo emblem ("Sol To Success!"), cut out of its rate card. */
-export function Mark({ className, size = 40, eager = false }: { className?: string; size?: number; eager?: boolean }) {
-  return (
-    <span className={cn("relative inline-grid shrink-0 place-items-center rounded-full", className)} style={{ width: size, height: size }}>
-      <Image src={emblem} alt="" width={size} height={size} sizes={`${size}px`} quality={80} loading={eager ? "eager" : undefined} className="size-full rounded-full" />
-    </span>
-  );
-}
+/** Rendered heights (px) of the logo; it is square, so the width is the same. */
+const SIZES = {
+  sm: "size-12",
+  md: "size-14",
+  lg: "size-24",
+  xl: "size-28",
+} as const;
+
+/** Largest rendered width per size (px), including responsive overrides, for `sizes`. */
+const SIZES_PX = { sm: 64, md: 56, lg: 96, xl: 128 } as const;
 
 /**
- * Logo lockup: the emblem with "ON THE SOL" over a small, tracked "SPORTS ACADEMY" — the
- * typographic treatment of the academy's rate card, in white (or green) with an orange second line.
+ * The academy's original logo ("On The Sol" over the players and "Sol To Success!"), used
+ * as-is: never redrawn, cropped or stretched. The image already carries the brand name, so no
+ * text sits beside it. Its background is white, so on light surfaces (`tone="dark"`) it sits
+ * straight on the page; on green surfaces (`tone="light"`, the default) it sits on a white
+ * rounded tile, like a badge.
  */
-export function Wordmark({ className, tone = "light", size = "md", eager = false }: { className?: string; tone?: "light" | "dark"; size?: "sm" | "md" | "lg"; eager?: boolean }) {
-  const mark = size === "lg" ? 52 : size === "sm" ? 34 : 40;
+export function Wordmark({
+  className,
+  tone = "light",
+  size = "md",
+  eager = false,
+  imageClassName,
+}: {
+  className?: string;
+  /** Extra classes for the image, e.g. a responsive size override. */
+  imageClassName?: string;
+  /** `light` = placed on a dark (green) surface; `dark` = placed on a light surface. */
+  tone?: "light" | "dark";
+  size?: keyof typeof SIZES;
+  eager?: boolean;
+}) {
+  const px = SIZES_PX[size];
   return (
-    <span className={cn("flex items-center gap-2.5", className)}>
-      <Mark size={mark} eager={eager} />
-      <span className="flex flex-col">
-        <span className={cn("wordmark whitespace-nowrap", size === "lg" ? "text-[1.7rem]" : size === "sm" ? "text-[1.05rem]" : "text-[1.25rem]", tone === "light" ? "text-white" : "text-ink")}>
-          {site.brand.primary}
-        </span>
-        <span
-          className={cn(
-            "mt-[3px] font-display font-bold whitespace-nowrap uppercase",
-            size === "lg" ? "text-[0.68rem] tracking-[0.42em]" : size === "sm" ? "text-[0.48rem] tracking-[0.36em]" : "text-[0.55rem] tracking-[0.4em]",
-            tone === "light" ? "text-neon" : "text-neon-ink",
-          )}
-        >
-          {site.brand.secondary}
-        </span>
-      </span>
+    <span className={cn("inline-flex shrink-0", tone === "light" && "rounded-2xl bg-white p-1 shadow-[0_6px_18px_-10px_rgb(0_0_0/0.5)]", className)}>
+      <Image
+        src={logo}
+        alt={site.name}
+        sizes={`${px}px`}
+        quality={80}
+        loading={eager ? "eager" : undefined}
+        fetchPriority={eager ? "high" : undefined}
+        className={cn("object-contain", SIZES[size], tone === "light" && "rounded-xl", imageClassName)}
+      />
     </span>
   );
 }

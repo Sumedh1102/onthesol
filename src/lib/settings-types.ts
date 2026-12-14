@@ -2,7 +2,7 @@
 import { DEFAULT_BOOKING_HOURS } from "@/lib/booking/rules";
 
 /**
- * Configurable booking parameters. Durations (one or two hours, on the hour) are fixed rules
+ * Configurable booking parameters. Durations (whole one-hour slots, on the hour) are fixed rules
  * (lib/booking/rules.ts); prices live on each court (rate card), not here.
  */
 export type BookingSettings = {
@@ -13,7 +13,8 @@ export type BookingSettings = {
   advanceDays: number;
   /**
    * Daily booking window, minutes from midnight. The database trigger reads these two keys
-   * from the same row (see normalizeBookingHours). To be confirmed by the facility.
+   * from the same row (see normalizeBookingHours). Default 6:00 AM – 12:00 AM (closeMinute
+   * 1440 = midnight, the end of the booking day).
    */
   openMinute: number;
   closeMinute: number;

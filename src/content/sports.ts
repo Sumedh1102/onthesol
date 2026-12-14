@@ -8,9 +8,10 @@ import type { StaticImageData } from "next/image";
 import badmintonImage from "@/assets/images/court-badminton-court-1.webp";
 import basketballImage from "@/assets/images/court-basketball-court-1.webp";
 import pickleballImage from "@/assets/images/court-pickleball-court-1.webp";
+import tableTennisImage from "@/assets/images/sport-table-tennis.webp";
 
 export type SportContent = {
-  slug: "badminton" | "pickleball" | "basketball";
+  slug: "badminton" | "pickleball" | "basketball" | "table-tennis";
   name: string;
   /** One-line hook for cards. */
   headline: string;
@@ -23,6 +24,8 @@ export type SportContent = {
   imageAlt: string;
   /** CSS object-position that keeps the equipment in frame in portrait crops. */
   focus: string;
+  /** What one bookable unit is called in counts ("2 courts"); defaults to "court". */
+  unit?: string;
 };
 
 export const PICKLEBALL_NOTICE = "Paddle included. Ball needs to be purchased separately.";
@@ -60,6 +63,20 @@ export const SPORTS_CONTENT: readonly SportContent[] = [
     image: basketballImage,
     imageAlt: "Illustration of a basketball court with a hoop and a basketball on the floor",
     focus: "46% 50%",
+  },
+  {
+    // Prices come from the database (the academy's table tennis price list); no table count is
+    // stated here because the academy hasn't published one.
+    slug: "table-tennis",
+    name: "Table Tennis",
+    headline: "Fast rallies, quick reflexes.",
+    summary: "Book a table tennis table by the hour for a quick session with friends, or reserve a regular slot on a monthly plan.",
+    highlights: [],
+    notice: null,
+    image: tableTennisImage,
+    imageAlt: "Illustration of a blue table tennis table with a net, two paddles and table tennis balls under arena lights",
+    focus: "50% 60%",
+    unit: "table",
   },
 ];
 

@@ -4,15 +4,16 @@ The app is a standard Next.js server backed by PostgreSQL. Every deploy runs one
 `npm run db:deploy`, which:
 
 1. applies pending database migrations (safe to run from several instances at once), then
-2. fills in anything missing: default settings, the three sports and five courts
+2. fills in anything missing: default settings, the catalogue's sports and courts
    (`scripts/lib/catalogue.ts`, matched by slug) and an administrator from `ADMIN_EMAIL` /
    `ADMIN_PASSWORD`. It never deletes anything and never touches bookings, payments or
    passwords that already exist. When the catalogue has a newer `CATALOGUE_REVISION` than the
-   database (settings key `catalogue`), it applies the catalogue's rate card (prices, monthly
-   plans, surfaces, descriptions) to the catalogue courts **once**, by slug — see
-   [Rate card upgrade](#rate-card-upgrade-catalogue-revision-2). Later admin edits are kept.
+   database (settings key `catalogue`), it applies the rate card (prices, monthly plans,
+   surfaces, descriptions) of the catalogue entries changed since that revision **once**, by
+   slug — see [Rate card upgrade](#rate-card-upgrade-catalogue-revision-2) and
+   [Table Tennis](#table-tennis-catalogue-revision-3). Later admin edits are kept.
 3. With `SEED_DEMO_DATA=true` **and an empty (or demo) database**, it loads the demo facility
-   instead: the five courts and a demo admin, no bookings.
+   instead: the catalogue courts and a demo admin, no bookings.
 
 In production the server checks its configuration on startup and refuses to boot with an unsafe
 setup (missing/weak `AUTH_SECRET`, half-configured or malformed Razorpay keys). Missing Razorpay
@@ -60,11 +61,29 @@ rates). Migration `0005_rental_pricing` and catalogue revision 2 together:
   since the facility hasn't confirmed it. If it is confirmed, create it as a recurring block on
   each badminton court in `/admin/courts` (date range + hours);
 - make the online booking hours a setting (`booking` settings row, `openMinute`/`closeMinute`,
-  default 7 AM – 10 PM, editable in `/admin/courts`). The trigger reads the same row.
+  default 6 AM – 12 AM (midnight), editable in `/admin/courts`). The trigger reads the same row.
 
 Existing bookings and payments are untouched: a booking keeps the amount that was charged.
 Nothing is reset or truncated. The demo (`SEED_DEMO_DATA=true`) is reloaded because
 `DEMO_VERSION` moved to 4.
+
+## Table Tennis (catalogue revision 3)
+
+No migration: Table Tennis reuses the `sports` / `courts` tables. On the next `db:deploy`:
+
+- `Table Tennis Table 1` (`table-tennis-table-1`, Active) is added under the existing
+  `table-tennis` sport, priced from the academy's table tennis price list:
+
+  | Table | 1 h | 2 h | 1 month | 3 months | 6 months | 12 months |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | `table-tennis-table-1` | ₹400 | ₹700 | ₹4,500 | ₹12,500 | ₹24,000 | ₹45,000 |
+
+- the Table Tennis sport's tagline and description lose their "coming soon" text.
+
+Only those two entries change (each catalogue entry records the revision that last changed it):
+badminton, pickleball and basketball prices — including any admin edits — are left alone. The
+price list doesn't say how many tables there are; add further tables in `/admin/courts` once
+confirmed.
 
 ## Razorpay
 
@@ -164,7 +183,7 @@ point the demo workflow at a real database.
       and complete the bracketed sections of the policy pages (`src/app/(site)/{privacy,terms,cancellation-policy}`).
 - [ ] Check court prices (1 h, 2 h, monthly plans), surfaces, descriptions and status in `/admin/courts`.
 - [ ] Confirm the online booking hours with the academy and set them in `/admin/courts`
-      (defaults to 7 AM – 10 PM), and keep `openingHours` in `src/content/site.ts` in line with it.
+      (defaults to 6 AM – 12 AM midnight), and keep `openingHours` in `src/content/site.ts` in line with it.
 - [ ] Confirm the number of pickleball courts before advertising it (the system has two).
 - [ ] Complete the Razorpay steps above and make a test booking end to end.
 - [ ] Email: verify your sending domain in Resend and set `EMAIL_FROM` to an address on it.

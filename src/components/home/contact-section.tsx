@@ -1,5 +1,6 @@
 import { ArrowUpRight, Clock3, Mail, MapPin, Phone } from "lucide-react";
 import { ContactValue } from "@/components/site/contact-value";
+import { SocialLinks } from "@/components/site/social-links";
 import { mailHref, mapHref, site, telHref } from "@/content/site";
 import { describeHours, type BookingHours } from "@/lib/booking/rules";
 
@@ -15,7 +16,7 @@ export function ContactSection({ hours }: { hours: BookingHours }) {
         </span>
       )),
     },
-    { icon: Mail, label: "Email", content: <ContactValue value={site.contact.email} href={mailHref(site.contact.email)} className="break-all" /> },
+    { icon: Mail, label: "Email", content: <ContactValue value={site.contact.email} href={mailHref(site.contact.email)} className="break-all text-neon-ink underline decoration-neon/50 underline-offset-4" /> },
     {
       icon: MapPin,
       label: "Visit",
@@ -69,6 +70,10 @@ export function ContactSection({ hours }: { hours: BookingHours }) {
             <span className="font-semibold text-ink">SP-</span>) so we can find it quickly.
           </p>
           <p className="mt-4 max-w-md text-sm text-subtle">Timings and availability are subject to change. Advance booking is recommended.</p>
+          <div className="mt-8">
+            <p className="eyebrow text-subtle">Follow us</p>
+            <SocialLinks withLabels className="mt-3" />
+          </div>
         </div>
         <ul className="grid gap-4 self-start sm:grid-cols-2">
           {items.map(({ icon: Icon, label, content }) => (

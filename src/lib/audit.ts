@@ -10,6 +10,7 @@ export const AUDIT_MODULES = [
   { key: "booking", label: "Booking" },
   { key: "payment", label: "Payment" },
   { key: "court", label: "Court" },
+  { key: "offer", label: "Offers" },
   { key: "staff", label: "Staff" },
   { key: "settings", label: "Settings" },
 ] as const;
@@ -41,6 +42,13 @@ export const AUDIT_ACTIONS = {
   "court.price_hourly_changed": "Hourly prices changed",
   "court.price_monthly_changed": "Monthly prices changed",
   "court.status_changed": "Court status changed",
+  "offer.created": "Offer created",
+  "offer.updated": "Offer edited",
+  "offer.activated": "Offer activated",
+  "offer.deactivated": "Offer deactivated",
+  "offer.archived": "Offer archived",
+  "offer.restored": "Offer restored",
+  "offer.deleted": "Offer deleted",
   "staff.created": "Staff account created",
   "staff.role_changed": "Staff role changed",
   "staff.activated": "Account activated",
@@ -90,7 +98,7 @@ export function sanitizeAuditMeta(meta: unknown, depth = 0): Record<string, unkn
 
 const DETAIL_ORDER = ["code", "receipt", "court", "email", "name", "from", "to", "role", "reason"];
 
-const MONEY_KEY = /^(amount|total|subtotal|price\w*|monthlyPrice\w*)$/;
+const MONEY_KEY = /^(amount|total|subtotal|discount|price\w*|monthlyPrice\w*)$/;
 
 function show(key: string, value: unknown): string {
   if (value === null || value === undefined) return "—";

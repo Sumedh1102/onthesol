@@ -18,7 +18,7 @@ test("mobile: menu, layout and a full booking with the bottom bar", async ({ pag
   await expect(page.locator("#pricing li", { hasText: "Wooden Finish (2.5 mm)" })).toContainText("₹16,500");
 
   await page.goto("/#book");
-  await chooseSlot(page, { sport: "Badminton", court: "Badminton Court 2", date: D4, duration: "1 hour", start: "8:00 AM" });
+  await chooseSlot(page, { sport: "Badminton", court: "Badminton Court 2", date: D4, slots: 1, start: "8:00 AM" });
   // Nothing in the booking flow may be wider than the screen (the date strip scrolls inside itself).
   const tooWide = await page.evaluate(() => [...document.querySelectorAll("#book *")].filter((el) => el.getBoundingClientRect().width > window.innerWidth).map((el) => el.tagName));
   expect(tooWide).toEqual([]);

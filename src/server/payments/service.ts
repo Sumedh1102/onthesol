@@ -4,7 +4,7 @@ import { db, type Transaction } from "@/server/db";
 import { bookings, courts, payments, sports, type Booking, type Payment } from "@/server/db/schema";
 import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 import { site } from "@/content/site";
-import { bookingDateLabel, bookingKindLabel, bookingSummary, bookingTimeLabel, isMonthlyBooking } from "@/lib/booking/describe";
+import { bookingDateLabel, bookingKindLabel, bookingSummary, bookingTimeLabel, bookingPriceRows, bookingSlotsLabel, isMonthlyBooking } from "@/lib/booking/describe";
 import { DomainError, isExclusionViolation } from "@/server/errors";
 import { audit } from "@/server/audit";
 import { sendEmail } from "@/server/email";
@@ -503,6 +503,8 @@ async function sendConfirmation(bookingId: string) {
       `Court: ${row.court} (${row.sport})`,
       ...(isMonthlyBooking(b) ? [`Plan: ${bookingKindLabel(b)}`, `Period: ${bookingDateLabel(b)} (${formatDate(b.date, "long")} – ${formatDate(b.endDate, "long")})`] : [`Date: ${bookingDateLabel(b, "long")}`]),
       `Time: ${bookingTimeLabel(b)}`,
+      ...(bookingSlotsLabel(b) ? [`Slots: ${bookingSlotsLabel(b)}`] : []),
+      ...(b.discount ? bookingPriceRows(b).slice(0, 2).map(([k, v]) => `${k}: ${v}`) : []),
       `Paid: ${formatMoney(b.total)}`,
       "",
       `View your booking: ${site.url}${bookingReceiptPath(b.code)}`,

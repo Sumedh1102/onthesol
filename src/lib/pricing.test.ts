@@ -14,6 +14,7 @@ const catalogue: RateCardCourt[] = COURTS.map((c) => ({
   sport: { slug: c.sport, name: SPORTS.find((s) => s.slug === c.sport)!.name },
   price1h: c.price1h,
   price2h: c.price2h,
+  longerPrices: c.longerPrices ?? [],
   monthly: {
     monthlyPrice1m: c.monthlyPrice1m ?? null,
     monthlyPrice3m: c.monthlyPrice3m ?? null,
@@ -24,16 +25,24 @@ const catalogue: RateCardCourt[] = COURTS.map((c) => ({
 
 describe("catalogue — the published rate card", () => {
   it("is a newer revision than the original demo catalogue", () => {
-    expect(CATALOGUE_REVISION).toBeGreaterThanOrEqual(2);
+    expect(CATALOGUE_REVISION).toBeGreaterThanOrEqual(3);
   });
 
-  it("keeps the stable court slugs: 2 badminton, 2 pickleball, 1 basketball", () => {
+  it("dates every entry to a revision no newer than the catalogue's", () => {
+    for (const e of [...SPORTS, ...COURTS]) expect(e.revision ?? 2).toBeLessThanOrEqual(CATALOGUE_REVISION);
+    // Table Tennis opened in revision 3; the rate-card entries are unchanged since revision 2.
+    expect(SPORTS.find((s) => s.slug === "table-tennis")!.revision).toBe(3);
+    expect(COURTS.filter((c) => c.revision === 3).map((c) => c.slug)).toEqual(["table-tennis-table-1"]);
+  });
+
+  it("keeps the stable court slugs: 2 badminton, 2 pickleball, 1 basketball, 1 table tennis", () => {
     expect(COURTS.map((c) => [c.sport, c.slug])).toEqual([
       ["badminton", "badminton-court-1"],
       ["badminton", "badminton-court-2"],
       ["pickleball", "pickleball-court-1"],
       ["pickleball", "pickleball-court-2"],
       ["basketball", "basketball-court-1"],
+      ["table-tennis", "table-tennis-table-1"],
     ]);
   });
 
@@ -50,6 +59,7 @@ describe("catalogue — the published rate card", () => {
     ["pickleball-court-1", [5_500, 15_000, 27_500, 50_000, 400, 700]],
     ["pickleball-court-2", [5_500, 15_000, 27_500, 50_000, 400, 700]],
     ["basketball-court-1", [7_000, 19_500, 37_500, 72_000, 700, 1_300]],
+    ["table-tennis-table-1", [4_500, 12_500, 24_000, 45_000, 400, 700]],
   ];
   for (const [slug, prices] of table) {
     it(`${slug} has the exact published monthly and hourly prices`, () => {
@@ -70,12 +80,13 @@ describe("catalogue — the published rate card", () => {
 describe("tariffRows", () => {
   const rows = tariffRows(catalogue);
 
-  it("produces the rate card's four rows, in sport order", () => {
+  it("produces the rate card's five rows, in sport order", () => {
     expect(rows.map((r) => [r.sportName, r.courtLabel, r.surface])).toEqual([
       ["Badminton", "Court 1", "Green Mat (5 mm)"],
       ["Badminton", "Court 2", "Wooden Finish (2.5 mm)"],
       ["Pickleball", null, null],
       ["Basketball", null, null],
+      ["Table Tennis", null, null],
     ]);
   });
 
@@ -104,6 +115,14 @@ describe("tariffRows", () => {
     expect(result.find((r) => r.sportSlug === "pickleball")!.courts.map((c) => c.bookable)).toEqual([true, false]);
   });
 
+  it("marks coming-soon courts and keeps them out of the lowest price", () => {
+    const changed = catalogue.map((c) => (c.slug === "pickleball-court-2" ? { ...c, status: "COMING_SOON" as const } : c));
+    const pickleball = tariffRows(changed).find((r) => r.sportSlug === "pickleball")!;
+    expect(pickleball.courts.map((c) => [c.bookable, c.comingSoon])).toEqual([[true, false], [false, true]]);
+    const cheaper = changed.map((c) => (c.slug === "pickleball-court-2" ? { ...c, price1h: 10_000 } : c));
+    expect(lowestHourlyBySport(cheaper).pickleball).toBe(40_000);
+  });
+
   it("knows when a row has monthly plans", () => {
     expect(rows.every(hasMonthlyPlans)).toBe(true);
     expect(hasMonthlyPlans({ monthly: { monthlyPrice1m: null, monthlyPrice3m: null, monthlyPrice6m: null, monthlyPrice12m: null } })).toBe(false);
@@ -119,7 +138,7 @@ describe("labels", () => {
   });
 
   it("finds the lowest hourly price per sport", () => {
-    expect(lowestHourlyBySport(catalogue)).toEqual({ badminton: 40_000, pickleball: 40_000, basketball: 70_000 });
+    expect(lowestHourlyBySport(catalogue)).toEqual({ badminton: 40_000, pickleball: 40_000, basketball: 70_000, "table-tennis": 40_000 });
   });
 });
 
@@ -136,9 +155,10 @@ describe("monthlySavings", () => {
     expect(saved(plan(7_000, 19_500, 37_500, 72_000))).toEqual([null, 1_500, 4_500, 12_000]);
   });
 
-  it("works for the ₹6,000 and ₹5,500 courts", () => {
+  it("works for the ₹6,000, ₹5,500 and ₹4,500 courts", () => {
     expect(saved(plan(6_000, 16_500, 31_500, 60_000))).toEqual([null, 1_500, 4_500, 12_000]);
     expect(saved(plan(5_500, 15_000, 27_500, 50_000))).toEqual([null, 1_500, 5_500, 16_000]);
+    expect(saved(plan(4_500, 12_500, 24_000, 45_000))).toEqual([null, 1_000, 3_000, 9_000]);
   });
 
   it("matches every published catalogue row", () => {

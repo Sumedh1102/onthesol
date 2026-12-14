@@ -9,11 +9,23 @@
  *   Badminton Court 2 – Wooden 2.5 mm      6,000    16,500    31,500     60,000     400      700
  *   Pickleball (paddle included)           5,500    15,000    27,500     50,000     400      700
  *   Basketball                             7,000    19,500    37,500     72,000     700    1,300
+ *   Table Tennis                           4,500    12,500    24,000     45,000     400      700
  * Monthly rentals are valid Monday to Saturday. Two-hour prices are package prices. No peak
  * surcharge. The rate card has one pickleball row; it applies to both pickleball courts.
  *
- * CLIENT TO CONFIRM before publishing marketing claims: the number of pickleball courts (the
- * booking system has two; the rate card doesn't say).
+ * Longer hourly bookings (3, 4, … consecutive slots) use `longerPrices`: cumulative package
+ * prices for 3 slots, 4 slots, … The academy has given one: Badminton Court 1, 3 slots = ₹1,450.
+ * No other longer packages are known, so none are invented: without one, a longer booking is
+ * charged the cheapest combination of the court's configured packages (priceForSlots in
+ * src/lib/booking/engine.ts). Add packages per court in /admin/courts.
+ *
+ * Pickleball Court 2 is COMING_SOON: listed on the website, not bookable (set it to Active in
+ * /admin/courts when it opens).
+ *
+ * Table Tennis prices come from the academy's table tennis price list (1 hour, 2 hours and the
+ * 1/3/6/12-month plans). That list doesn't state the number of tables, so the catalogue has one
+ * bookable table; add more in /admin/courts (or here, with a new slug) when the academy confirms
+ * how many there are.
  */
 import type { courts, sports } from "../../src/server/db/schema";
 
@@ -24,10 +36,21 @@ const rupees = (n: number) => n * 100;
  * values to existing databases once (matched by slug), and later admin edits are kept.
  *   1 — original demo catalogue (hourly + peak rates)
  *   2 — On The Sol rate card: exact 1 h / 2 h prices, monthly plans, badminton surfaces
+ *   3 — Table Tennis opens: sport copy and Table Tennis Table 1 (only these entries change)
+ *   4 — longer-booking packages: Badminton Court 1, 3 slots = ₹1,450 (only `longerPrices` of the
+ *       entries with `longerPricesRevision: 4` changes; their other prices are left alone)
+ * Each entry's `revision` is the catalogue revision that last changed it; an upgrade applies only
+ * the entries newer than the database's revision, so admin edits to other courts are kept.
  */
-export const CATALOGUE_REVISION = 2;
+export const CATALOGUE_REVISION = 4;
 
-export const SPORTS: (typeof sports.$inferInsert)[] = [
+/**
+ * The revision that last changed an entry (entries without one date from revision 2), and for
+ * courts the revision that last changed only their longer-booking packages.
+ */
+type Revised = { revision?: number; longerPricesRevision?: number };
+
+export const SPORTS: (typeof sports.$inferInsert & Revised)[] = [
   {
     slug: "badminton",
     name: "Badminton",
@@ -49,6 +72,14 @@ export const SPORTS: (typeof sports.$inferInsert)[] = [
     tagline: "Dedicated basketball court.",
     description: "Basketball court rental by the hour or on a monthly plan.",
   },
+  {
+    slug: "table-tennis",
+    name: "Table Tennis",
+    sortOrder: 4,
+    tagline: "Table tennis by the hour or on a monthly plan.",
+    description: "Table tennis rental by the hour or on a monthly plan.",
+    revision: 3,
+  },
 ];
 
 type Rates = Pick<typeof courts.$inferInsert, "price1h" | "price2h" | "monthlyPrice1m" | "monthlyPrice3m" | "monthlyPrice6m" | "monthlyPrice12m">;
@@ -68,10 +99,11 @@ export const RATE_CARD = {
   badmintonCourt2: rates(400, 700, 6_000, 16_500, 31_500, 60_000),
   pickleball: rates(400, 700, 5_500, 15_000, 27_500, 50_000),
   basketball: rates(700, 1_300, 7_000, 19_500, 37_500, 72_000),
+  tableTennis: rates(400, 700, 4_500, 12_500, 24_000, 45_000),
 } as const;
 
 /** Courts reference their sport by slug; setup resolves it to the sport id. */
-export const COURTS: (Omit<typeof courts.$inferInsert, "sportId"> & { sport: string })[] = [
+export const COURTS: (Omit<typeof courts.$inferInsert, "sportId"> & { sport: string } & Revised)[] = [
   {
     sport: "badminton",
     slug: "badminton-court-1",
@@ -80,6 +112,8 @@ export const COURTS: (Omit<typeof courts.$inferInsert, "sportId"> & { sport: str
     surface: "Green Mat (5 mm)",
     description: "Badminton court with a 5 mm green mat surface.",
     ...RATE_CARD.badmintonCourt1,
+    longerPrices: [rupees(1_450)],
+    longerPricesRevision: 4,
   },
   {
     sport: "badminton",
@@ -104,6 +138,7 @@ export const COURTS: (Omit<typeof courts.$inferInsert, "sportId"> & { sport: str
     slug: "pickleball-court-2",
     name: "Pickleball Court 2",
     sortOrder: 4,
+    status: "COMING_SOON",
     surface: null,
     description: "Pickleball court. Paddle included; the ball needs to be purchased separately.",
     ...RATE_CARD.pickleball,
@@ -116,5 +151,15 @@ export const COURTS: (Omit<typeof courts.$inferInsert, "sportId"> & { sport: str
     surface: null,
     description: "Dedicated basketball court for games and practice.",
     ...RATE_CARD.basketball,
+  },
+  {
+    sport: "table-tennis",
+    slug: "table-tennis-table-1",
+    name: "Table Tennis Table 1",
+    sortOrder: 6,
+    surface: null,
+    description: "Table tennis table, bookable by the hour or on a monthly plan.",
+    ...RATE_CARD.tableTennis,
+    revision: 3,
   },
 ];

@@ -2,12 +2,16 @@
  * Pure booking engine: slot states and prices for one date. Shared by the server
  * (authoritative checks and the amount charged) and the client (instant feedback).
  *
- * Prices come straight from the court's rate card: one price for a one-hour booking and one
- * for a two-hour booking (a package price — not twice the hourly price). They are the same at
- * every time of day; there is no peak surcharge.
+ * Prices come from the court's rate card as cumulative package prices by number of slots:
+ * `price1h` (1 slot), `price2h` (2 slots, a package price — not twice the hourly price) and
+ * `longerPrices` (3, 4, … slots), all configurable in /admin/courts. A booking of N slots costs
+ * the configured price for N slots; when none is configured for N, it costs the cheapest
+ * combination of configured packages (e.g. 4 slots = 2 + 2 slots). Prices are the same at every
+ * time of day; there is no peak surcharge. Offer discounts are applied on top (src/lib/offers.ts).
  */
+import type { CourtStatusValue } from "@/lib/court-status";
 import { rangesOverlap } from "@/lib/time";
-import { DEFAULT_BOOKING_HOURS, startTimes, type BookingHours, type Duration } from "./rules";
+import { DEFAULT_BOOKING_HOURS, MAX_SLOTS, slotsOf, startTimes, type BookingHours, type Duration } from "./rules";
 
 export type SlotState =
   /** Free to book. */
@@ -22,15 +26,18 @@ export type SlotState =
   /** Already started. */
   | "PAST";
 
-/** A court's hourly rate card (minor units). */
-export type CourtRates = { price1h: number; price2h: number };
+/**
+ * A court's hourly rate card (minor units): cumulative prices for 1 and 2 slots, and optionally
+ * for 3, 4, … slots (`longerPrices[0]` = 3 slots).
+ */
+export type CourtRates = { price1h: number; price2h: number; longerPrices?: readonly number[] | null };
 
 export type CourtForAvailability = CourtRates & {
   id: string;
   slug: string;
   name: string;
   sportSlug: string;
-  status: "ACTIVE" | "MAINTENANCE" | "INACTIVE";
+  status: CourtStatusValue;
 };
 
 export type OccupiedRange = { courtId: string; startMinute: number; endMinute: number; held: boolean };
@@ -74,12 +81,42 @@ export type AvailabilityInput = {
   nowMinute: number | null;
 };
 
+/** The configured package prices: index 0 = 1 slot, 1 = 2 slots, 2 = 3 slots, … */
+export function rateTiers(court: CourtRates): number[] {
+  return [court.price1h, court.price2h, ...(court.longerPrices ?? [])];
+}
+
+/** True when the rate card has its own price for exactly this many slots. */
+export function hasConfiguredPrice(court: CourtRates, slots: number): boolean {
+  return Number.isInteger(slots) && slots >= 1 && slots <= rateTiers(court).length;
+}
+
 /**
- * Price (minor units) of booking a court for a duration: exactly the rate card's one-hour or
- * two-hour price, whatever the date or time.
+ * Price (minor units) of `slots` consecutive one-hour slots on a court: the rate card's own
+ * cumulative price for that many slots when it has one (1 slot ₹500, 2 slots ₹900, 3 slots
+ * ₹1,450 — never added together), otherwise the cheapest way to make up the booking from the
+ * configured packages. This is the only price calculation; the server charges exactly this
+ * (minus an offer discount) and the UI shows the same number.
  */
+export function priceForSlots(court: CourtRates, slots: number): number {
+  if (!Number.isInteger(slots) || slots < 1 || slots > MAX_SLOTS) throw new RangeError(`Invalid number of slots: ${slots}`);
+  const tiers = rateTiers(court);
+  const best: number[] = [0];
+  for (let n = 1; n <= slots; n++) {
+    if (n <= tiers.length) {
+      best[n] = tiers[n - 1]!;
+      continue;
+    }
+    let min = Number.POSITIVE_INFINITY;
+    for (let k = 1; k <= tiers.length && k < n; k++) min = Math.min(min, tiers[k - 1]! + best[n - k]!);
+    best[n] = min;
+  }
+  return best[slots]!;
+}
+
+/** Price of a booking of `duration` minutes (a whole number of one-hour slots). */
 export function priceForDuration(court: CourtRates, duration: Duration): number {
-  return duration === 120 ? court.price2h : court.price1h;
+  return priceForSlots(court, slotsOf(duration));
 }
 
 /** How much a two-hour booking saves compared with two separate one-hour bookings (0 if none). */
@@ -113,7 +150,8 @@ export function computeAvailability(input: AvailabilityInput) {
   const hours = input.hours ?? DEFAULT_BOOKING_HOURS;
   const times = startTimes(input.duration, hours).map((s) => ({ startMinute: s, endMinute: s + input.duration }));
   const courts = input.courts
-    .filter((c) => c.status !== "INACTIVE")
+    // Inactive courts are hidden and "coming soon" courts can't be booked yet: neither has slots.
+    .filter((c) => c.status === "ACTIVE" || c.status === "MAINTENANCE")
     .map<CourtAvailability>((court) => {
       const bookings = input.bookings.filter((b) => b.courtId === court.id);
       const blocks = input.blocks.filter((b) => b.courtId === court.id);

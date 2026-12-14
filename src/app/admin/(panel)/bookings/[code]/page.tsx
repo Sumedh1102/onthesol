@@ -5,7 +5,7 @@ import { CancelBookingForm, RefundForm } from "@/components/admin/booking-action
 import { PageHeader, Panel } from "@/components/admin/page-header";
 import { Alert } from "@/components/ui/field";
 import { BookingStatusBadge, PaymentStatusBadge } from "@/components/admin/status-badge";
-import { bookingKindLabel } from "@/lib/booking/describe";
+import { bookingKindLabel, bookingPriceRows, bookingSlotsLabel } from "@/lib/booking/describe";
 import { rentalDays } from "@/lib/booking/monthly";
 import { formatDate, formatDateTime, formatDuration, formatMinutes, formatMoney } from "@/lib/format";
 import { can } from "@/lib/permissions";
@@ -49,9 +49,10 @@ export default async function AdminBookingPage({ params, searchParams }: PagePro
           ["Date", formatDate(b.date, "long")],
           ["Start", formatMinutes(b.startMinute)],
           ["End", formatMinutes(b.endMinute)],
+          ["Slots", bookingSlotsLabel(b)!],
           ["Duration", formatDuration(b.endMinute - b.startMinute)],
         ]) as [string, string][]),
-    ["Amount", formatMoney(b.total)],
+    ...bookingPriceRows(b, { total: "Amount charged" }),
     ["Source", b.source === "ONLINE" ? "Online" : b.source === "WALK_IN" ? "Walk-in" : "Admin"],
     ["Created", formatDateTime(b.createdAt)],
     ["Confirmed", b.confirmedAt ? formatDateTime(b.confirmedAt) : "—"],

@@ -6,7 +6,7 @@ import { BookingStatusPoller } from "@/components/booking/booking-status-poller"
 import { PrintButton } from "@/components/booking/print-button";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
-import { bookingKindLabel } from "@/lib/booking/describe";
+import { bookingKindLabel, bookingPriceRows, bookingSlotsLabel } from "@/lib/booking/describe";
 import { rentalDays } from "@/lib/booking/monthly";
 import { formatDate, formatDateTime, formatDuration, formatMinutes, formatMoney, formatTimeRange } from "@/lib/format";
 import { site } from "@/content/site";
@@ -76,10 +76,11 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
           ["Date", formatDate(booking.date, "long")],
           ["Start time", formatMinutes(booking.startMinute)],
           ["End time", formatMinutes(booking.endMinute)],
-          ["Duration", formatDuration(duration)],
+          ["Number of slots", bookingSlotsLabel(booking)!],
+          ["Total duration", formatDuration(duration)],
         ]) as [string, string][]),
     ["Name", booking.customerName],
-    ["Amount", formatMoney(booking.total)],
+    ...bookingPriceRows(booking, { total: booking.discount ? "Final amount paid" : "Amount" }),
   ];
   if (payment?.status === "PAID" || payment?.status === "REFUNDED") {
     rows.push(["Payment", `${payment.providerPaymentId ?? payment.receiptNumber}${payment.paidAt ? ` · ${formatDateTime(payment.paidAt)}` : ""}`]);

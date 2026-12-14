@@ -5,7 +5,7 @@ import { runMigrations } from "../../scripts/lib/migrate";
 import { ensureCatalogue } from "../../scripts/lib/setup";
 import { startFakeRazorpay } from "../fake-razorpay";
 
-/** Resets the test database, applies every migration, loads the five courts and starts the fake Razorpay API. */
+/** Resets the test database, applies every migration, loads the catalogue courts and starts the fake Razorpay API. */
 export default async function setup() {
   const url = process.env.TEST_DATABASE_URL;
   if (!url) throw new Error("Set TEST_DATABASE_URL to a disposable PostgreSQL database (its name must contain 'test').");
