@@ -220,6 +220,8 @@ export async function listBookings(f: BookingFilters) {
         endMinute: bookings.endMinute,
         status: bookings.status,
         total: bookings.total,
+        discount: bookings.discount,
+        offerName: bookings.offerName,
         holdExpiresAt: bookings.holdExpiresAt,
         createdAt: bookings.createdAt,
         court: courts.name,

@@ -1,26 +1,28 @@
 "use client";
 
-import { ArrowRight, CalendarClock, Clock, Clock1, Clock2, Info, Lock, RefreshCw, Sparkles } from "lucide-react";
+import { ArrowRight, CalendarClock, Clock, Info, Lock, RefreshCw, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/ui/field";
 import { Button, Spinner } from "@/components/ui/button";
 import { PICKLEBALL_NOTICE, sportContent } from "@/content/sports";
-import { priceForDuration, twoHourSaving, type AvailabilityResult } from "@/lib/booking/engine";
+import { priceForDuration } from "@/lib/booking/engine";
 import { MONTHLY_OPENS_DAYS_BEFORE, MONTHLY_PLANS, monthlyPlanPrice, planLabel } from "@/lib/booking/monthly";
 import { HOURLY_PLAN as HOURLY, planParam, samePlan, type Plan } from "@/lib/booking/plan";
-import { describeHours, DURATIONS, type BookingHours, type Duration } from "@/lib/booking/rules";
-import { canStartAt, slotRows } from "@/lib/booking/slots";
+import { describeHours, maxSlotsFor, slotLabel, slotsOf, type BookingHours, type Duration } from "@/lib/booking/rules";
+import { canStartAt, longestFreeRun, slotRows } from "@/lib/booking/slots";
+import { formatPercent, quotePrice, type PriceQuote } from "@/lib/offers";
 import { formatDate, formatDuration, formatMinutes, formatMoney, formatMonth, formatPeriod, formatTimeRange } from "@/lib/format";
 import { addDays, diffDays } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { PublicCourt, PublicSport } from "@/server/queries/public";
-import type { MonthlyAvailability } from "@/server/services/bookings";
+import type { HourlyAvailability, MonthlyAvailability } from "@/server/services/bookings";
 import { api, ApiError } from "./api";
 import { CheckoutDialog, type CheckoutSelection } from "./checkout-dialog";
 import { ComingSoonBadge } from "./coming-soon-badge";
 import { DateSelector } from "./date-selector";
 import { useBookingSelection } from "./selection-context";
 import { SportIcon } from "./sport-icon";
+import { SlotQuantitySelector } from "./slot-quantity";
 import { SlotLegend, TimeSlotList } from "./time-slot-grid";
 
 function StepBlock({ n, title, hint, children }: { n: number; title: string; hint?: ReactNode; children: ReactNode }) {
@@ -53,50 +55,6 @@ function Radio({ active }: { active: boolean }) {
     <span aria-hidden className={cn("grid size-5 shrink-0 place-items-center rounded-full border-2", active ? "border-sun" : "border-line-strong")}>
       {active ? <span className="size-2 rounded-full bg-sun" /> : null}
     </span>
-  );
-}
-
-const DURATION_CARD: Record<Duration, { title: string; minutes: string; Icon: typeof Clock1 }> = {
-  60: { title: "1 Hour", minutes: "60 minutes", Icon: Clock1 },
-  120: { title: "2 Hours", minutes: "120 minutes", Icon: Clock2 },
-};
-
-/**
- * A one- or two-hour option as a selection card: the whole card is the button. The price is the
- * court's exact package price (`priceForDuration`), and the two-hour card shows the saving over
- * two single hours (`twoHourSaving`) when there is one.
- */
-function DurationCard({ duration, price, saving, active, onSelect }: { duration: Duration; price: number; saving: number; active: boolean; onSelect: () => void }) {
-  const { title, minutes, Icon } = DURATION_CARD[duration];
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onSelect}
-      className={cn(
-        option(active),
-        "relative flex h-full min-w-0 flex-col items-start rounded-2xl border-2 p-4 sm:p-5",
-        active ? "shadow-[0_10px_24px_-14px_var(--color-sun)]" : "enabled:hover:border-sun/50",
-      )}
-    >
-      <span className="flex w-full items-start justify-between gap-2">
-        <span
-          aria-hidden
-          className={cn("grid size-10 place-items-center rounded-xl transition-colors duration-200 sm:size-11", active ? "bg-sun text-white" : "bg-paper text-neon-ink")}
-        >
-          <Icon className="size-5 sm:size-6" strokeWidth={1.9} />
-        </span>
-        <Radio active={active} />
-      </span>
-      <span className="display mt-3 text-[1.35rem] leading-tight sm:text-2xl">{title}</span>
-      <span className="mt-0.5 text-xs font-medium text-muted sm:text-sm">{minutes}</span>
-      <span className="tabular mt-auto pt-4 text-2xl font-extrabold tracking-tight sm:text-[1.75rem]">{formatMoney(price)}</span>
-      {saving > 0 ? (
-        <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-sun px-2.5 py-0.5 text-[0.68rem] font-bold whitespace-nowrap text-white shadow-sm">
-          Save {formatMoney(saving)}
-        </span>
-      ) : null}
-    </button>
   );
 }
 
@@ -188,7 +146,7 @@ export function BookingWizard({
   const [date, setDate] = useState(() => (courts.some((c) => c.remainingToday > 0) || lastDate <= today ? today : addDays(today, 1)));
   const [plan, setPlan] = useState<Plan>(initialPlan ?? HOURLY);
   const [start, setStart] = useState<number | null>(null);
-  const [data, setData] = useState<AvailabilityResult | null>(null);
+  const [data, setData] = useState<HourlyAvailability | null>(null);
   const [monthly, setMonthly] = useState<MonthlyAvailability | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -203,6 +161,7 @@ export function BookingWizard({
   const isMonthly = plan.kind === "monthly";
   const months = plan.kind === "monthly" ? plan.months : null;
   const duration: Duration = plan.kind === "hourly" ? plan.duration : 60;
+  const slotCount = slotsOf(duration);
   const canLoad = !!sport && !!sportInfo && !sportInfo.comingSoon;
 
   const resetSlot = () => {
@@ -253,10 +212,10 @@ export function BookingWizard({
     setLoading(true);
     setLoadError(null);
     const url = isMonthly ? `/api/availability/monthly?months=${months}&sport=${sport}` : `/api/availability?date=${date}&duration=60&sport=${sport}`;
-    api<AvailabilityResult | MonthlyAvailability>(url, { signal: ctrl.signal })
+    api<HourlyAvailability | MonthlyAvailability>(url, { signal: ctrl.signal })
       .then((res) => {
         if (isMonthly) setMonthly(res as MonthlyAvailability);
-        else setData(res as AvailabilityResult);
+        else setData(res as HourlyAvailability);
         setLoading(false);
       })
       .catch((err) => {
@@ -284,18 +243,46 @@ export function BookingWizard({
   const rows = useMemo(() => slotRows(slots, duration, hours.closeMinute), [slots, duration, hours.closeMinute]);
   const startOk = canStartAt(rows, start);
   const monthlyPrice = court && months ? monthlyPlanPrice(court.monthly, months) : null;
-  // The price shown: the court's rate card (hourly) or the server's plan price (monthly). The
-  // server computes the amount actually charged either way.
-  const price = court ? (isMonthly ? ((courtAvail as MonthlyAvailability["courts"][number] | undefined)?.price ?? monthlyPrice) : priceForDuration(court, duration)) : null;
+  // Hourly: the most consecutive slots bookable on this court and date (the stepper's maximum).
+  const hourlyAvail = !isMonthly ? (courtAvail as HourlyAvailability["courts"][number] | undefined) : undefined;
+  const maxSlots = hourlyAvail ? Math.min(longestFreeRun(hourlyAvail.slots, hours.closeMinute), maxSlotsFor(hours)) : null;
+  // The price shown: the court's package price for the slots less the best offer on that date
+  // (hourly), or the server's plan price (monthly). The server computes the amount actually
+  // charged either way, with the same functions.
+  const quote: PriceQuote | null = court
+    ? isMonthly
+      ? (() => {
+          const p = (courtAvail as MonthlyAvailability["courts"][number] | undefined)?.price ?? monthlyPrice;
+          return p === null ? null : quotePrice(p, null);
+        })()
+      : quotePrice(priceForDuration(court, duration), hourlyAvail?.offer ?? null)
+    : null;
+  const price = quote?.total ?? null;
 
   // If a refresh shows the selected time was taken, drop it and say so.
+  const lastCount = useRef(slotCount);
   useEffect(() => {
     if (start === null || !courtAvail) return;
     if (!canStartAt(rows, start)) {
       setStart(null);
-      if (!checkoutOpen) setNotice("The time you picked was just taken or closed. Please choose another.");
+      // A changed slot count simply needs a new start time; anything else means it was taken.
+      if (!checkoutOpen && lastCount.current === slotCount) setNotice("The time you picked was just taken or closed. Please choose another.");
     }
-  }, [courtAvail, rows, start, checkoutOpen]);
+    lastCount.current = slotCount;
+  }, [courtAvail, rows, start, checkoutOpen, slotCount]);
+
+  // Never ask for more consecutive slots than are free on the chosen court and date.
+  useEffect(() => {
+    if (isMonthly || maxSlots === null || maxSlots === 0 || slotCount <= maxSlots) return;
+    setPlan({ kind: "hourly", duration: maxSlots * 60 });
+    setNotice(`Only ${maxSlots} consecutive ${maxSlots === 1 ? "hour is" : "hours are"} free on this court and date, so your booking was shortened to ${slotLabel(maxSlots)}.`);
+  }, [isMonthly, maxSlots, slotCount]);
+
+  const changeSlots = (n: number) => {
+    const next = Math.max(1, Math.min(n, maxSlots ?? n));
+    setPlan({ kind: "hourly", duration: next * 60 });
+    setNotice(null);
+  };
 
   const chooseSport = (slug: string) => {
     setSport(slug);
@@ -322,11 +309,15 @@ export function BookingWizard({
           playingDays: isMonthly ? period!.playingDays : null,
           startMinute: start,
           duration,
+          slots: isMonthly ? 1 : slotCount,
+          subtotal: quote!.subtotal,
+          discount: quote!.discount,
           price,
+          offer: quote!.offer,
         }
       : null;
 
-  const planName = isMonthly ? `${months! >= 6 ? "Long-term" : "Monthly"} rental · ${planLabel(months!)}` : `Hourly · ${formatDuration(duration)}`;
+  const planName = isMonthly ? `${months! >= 6 ? "Long-term" : "Monthly"} rental · ${planLabel(months!)}` : "Hourly slots";
   const summaryRows: [string, string | null][] = [
     ["Sport", sportInfo?.name ?? null],
     ["Court", court?.name ?? null],
@@ -340,10 +331,18 @@ export function BookingWizard({
         ]
       : [
           ["Date", formatDate(date, "long")],
+          ["Start time", selection ? formatMinutes(selection.startMinute) : null],
           ["Time", selection ? `${formatMinutes(selection.startMinute)} – ${formatMinutes(selection.startMinute + duration)}` : null],
+          ["Slots", slotLabel(slotCount)],
           ["Duration", formatDuration(duration)],
         ]) as [string, string | null][]),
   ];
+  const priceRows: [string, string][] = quote
+    ? [
+        ["Base amount", formatMoney(quote.subtotal)],
+        ...(quote.offer ? ([[`${quote.offer.name} (${formatPercent(quote.offer.discountBps)} OFF)`, `−${formatMoney(quote.discount)}`]] as [string, string][]) : []),
+      ]
+    : [];
 
   const canContinue = paymentsEnabled && !!selection;
   const where = isMonthly ? (period ? `for ${formatPeriod(period.startDate, period.endDate)}` : "") : date === today ? "today" : `on ${formatDate(date, "weekday")}`;
@@ -496,27 +495,28 @@ export function BookingWizard({
                 )}
               </StepBlock>
 
-              <StepBlock n={N.duration} title="Select duration" hint="A two-hour booking reserves two consecutive hours: the next booking can start when yours ends.">
+              <StepBlock
+                n={N.duration}
+                title="Select number of slots"
+                hint="Each slot is one hour. Your slots are booked back to back, so 3 slots from 9:00 AM reserve 9:00 AM – 12:00 PM. The price is for the whole booking."
+              >
                 <div className="space-y-5">
                   <div>
                     <p className="eyebrow mb-2 flex items-center gap-1.5 text-[0.68rem] text-subtle">
                       <Clock aria-hidden className="size-3.5" /> Hourly
                     </p>
-                    <div role="group" aria-label="Duration" className="grid max-w-xl grid-cols-2 gap-3 pt-1.5 sm:gap-4">
-                      {DURATIONS.map((d) => (
-                        <DurationCard
-                          key={d}
-                          duration={d}
-                          price={priceForDuration(court, d)}
-                          saving={d === 120 ? twoHourSaving(court) : 0}
-                          active={samePlan(plan, { kind: "hourly", duration: d })}
-                          onSelect={() => {
-                            setPlan({ kind: "hourly", duration: d });
-                            resetSlot();
-                          }}
-                        />
-                      ))}
-                    </div>
+                    <SlotQuantitySelector
+                      slots={slotCount}
+                      max={maxSlots}
+                      quote={!isMonthly ? quote : null}
+                      active={!isMonthly}
+                      loading={loading}
+                      onChange={changeSlots}
+                      onActivate={() => {
+                        setPlan(HOURLY);
+                        resetSlot();
+                      }}
+                    />
                   </div>
                   <div>
                     <p className="eyebrow mb-2 flex items-center gap-1.5 text-[0.68rem] text-subtle">
@@ -561,7 +561,7 @@ export function BookingWizard({
                 hint={
                   isMonthly
                     ? "Your one-hour slot is reserved every Monday to Saturday of the period. Only times free on every one of those days are offered."
-                    : `Courts can be booked from ${describeHours(hours)}, every day. ${duration === 120 ? "Pick a start time and both hours are selected for you." : "Bookings start on the hour."}`
+                    : `Courts can be booked from ${describeHours(hours)}, every day. ${slotCount > 1 ? `Only start times with ${slotCount} free hours in a row are offered; pick one and all ${slotCount} hours are selected for you.` : "Bookings start on the hour."}`
                 }
               >
                 <div ref={slotsRef} className="space-y-5">
@@ -602,7 +602,9 @@ export function BookingWizard({
                                 ? "Today's remaining slots have passed. Try tomorrow or another date."
                                 : isMonthly
                                   ? `${court.name} has no time free on every day of this period. Try another court or plan.`
-                                  : `${court.name} has no free ${duration === 60 ? "one-hour" : "two-hour"} slots on this date. Try another date, duration or court.`}
+                                  : maxSlots
+                                    ? `${court.name} has no ${slotCount} consecutive free hours on this date. Choose up to ${slotLabel(maxSlots)}, or try another date or court.`
+                                    : `${court.name} has no free slots on this date. Try another date or court.`}
                             </Alert>
                           ) : null}
                           <TimeSlotList
@@ -640,8 +642,18 @@ export function BookingWizard({
                 </div>
               ))}
             </dl>
+            {priceRows.length ? (
+              <dl className="mt-5 space-y-2 border-t border-ink-line pt-5 text-sm">
+                {priceRows.map(([k, v]) => (
+                  <div key={k} className="flex justify-between gap-4">
+                    <dt className="text-ink-muted">{k}</dt>
+                    <dd className={cn("tabular text-right font-medium", v.startsWith("−") && "text-neon")}>{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
             <div className="mt-5 flex items-baseline justify-between border-t border-ink-line pt-5">
-              <span className="text-sm text-ink-muted">Total</span>
+              <span className="text-sm text-ink-muted">{quote?.offer ? "Final amount" : "Total"}</span>
               {selection ? (
                 <span className="display tabular text-[2.1rem] leading-none text-neon">{formatMoney(selection.price)}</span>
               ) : price !== null && court ? (
@@ -675,7 +687,8 @@ export function BookingWizard({
                 {selection.courtName} · {formatTimeRange(selection.startMinute, selection.startMinute + duration)}
               </p>
               <p className="truncate text-ink-muted">
-                {isMonthly ? `${planLabel(months!)} · ${formatPeriod(selection.date, selection.endDate)} · Mon–Sat` : `${formatDate(date, "weekday")} · ${formatDuration(duration)}`} ·{" "}
+                {isMonthly ? `${planLabel(months!)} · ${formatPeriod(selection.date, selection.endDate)} · Mon–Sat` : `${formatDate(date, "weekday")} · ${slotLabel(slotCount)} · ${formatDuration(duration)}`} ·{" "}
+                {selection.offer ? <s className="mr-1 text-ink-muted">{formatMoney(selection.subtotal)}</s> : null}
                 <span className="font-bold text-neon">{formatMoney(selection.price)}</span>
               </p>
             </div>

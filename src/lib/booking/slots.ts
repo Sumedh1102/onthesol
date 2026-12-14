@@ -39,7 +39,7 @@ export function stateLabel(slot: Pick<Slot, "state" | "label">): string {
 
 /**
  * Rows for the hours of a day, given each hour's one-hour availability, for bookings of
- * `duration` minutes (60 or 120). `hourSlots` must be the one-hour slots of one court and day.
+ * `duration` minutes (any whole number of hours). `hourSlots` must be the one-hour slots of one court and day.
  */
 export function slotRows(hourSlots: readonly Slot[], duration: number, closeMinute: number): SlotRow[] {
   const sorted = [...hourSlots].sort((a, b) => a.startMinute - b.startMinute);
@@ -80,4 +80,23 @@ export function coveredHours(start: number | null, duration: number): number[] {
 /** True when a booking of `duration` can start at `start` given the rows. */
 export function canStartAt(rows: readonly SlotRow[], start: number | null): boolean {
   return start !== null && rows.some((r) => r.startMinute === start && r.startable);
+}
+
+/**
+ * The most consecutive one-hour slots that can be booked in one go on this court and day: the
+ * longest run of free hours in a row, ending by closing time. 0 when nothing is free. The slot
+ * quantity selector never goes above it.
+ */
+export function longestFreeRun(hourSlots: readonly Slot[], closeMinute: number): number {
+  const sorted = [...hourSlots].sort((a, b) => a.startMinute - b.startMinute);
+  let best = 0;
+  let run = 0;
+  let prevEnd: number | null = null;
+  for (const slot of sorted) {
+    const free = slot.state === "AVAILABLE" && slot.startMinute + 60 <= closeMinute;
+    run = free ? (prevEnd === slot.startMinute ? run + 1 : 1) : 0;
+    prevEnd = free ? slot.startMinute + 60 : null;
+    best = Math.max(best, run);
+  }
+  return best;
 }

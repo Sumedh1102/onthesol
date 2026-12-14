@@ -5,6 +5,7 @@ import { submitWithoutReset } from "@/components/forms/submit-without-reset";
 import { Button, Spinner } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { createBlockAction, deleteBlockAction, updateBookingHoursAction, updateCourtAction } from "@/server/actions/admin";
+import { priceForSlots } from "@/lib/booking/engine";
 import type { BookingHours } from "@/lib/booking/rules";
 import { formatHour, formatMoney } from "@/lib/format";
 
@@ -108,6 +109,8 @@ type CourtForForm = {
   status: string;
   price1h: number;
   price2h: number;
+  /** Cumulative package prices for 3, 4, … slots (paise). */
+  longerPrices: number[];
   monthlyPrice1m: number | null;
   monthlyPrice3m: number | null;
   monthlyPrice6m: number | null;
@@ -137,9 +140,20 @@ export function CourtSettingsForm({ court, upcoming, sportName }: { court: Court
   const [status, setStatus] = useState(court.status);
   const [p1, setP1] = useState(rupeesValue(court.price1h));
   const [p2, setP2] = useState(rupeesValue(court.price2h));
+  const [longer, setLonger] = useState<string[]>(court.longerPrices.map((p) => rupeesValue(p)));
   const n1 = Number(p1);
   const n2 = Number(p2);
   const saving = Number.isFinite(n1) && Number.isFinite(n2) && n1 > 0 && n2 > 0 ? n1 * 2 - n2 : 0;
+  // Live preview of what 1…6 slots cost with the prices as typed (the same calculation the booking engine uses).
+  const typed = [n1, n2, ...longer.map((v) => Number(v.replace(/[,\s₹]/g, "")))];
+  const previewOk = typed.every((n) => Number.isInteger(n) && n > 0) && longer.every((v) => v.trim() !== "");
+  const preview = previewOk
+    ? Array.from({ length: Math.max(6, typed.length + 1) }, (_, i) => ({
+        slots: i + 1,
+        price: priceForSlots({ price1h: n1 * 100, price2h: n2 * 100, longerPrices: typed.slice(2).map((n) => n * 100) }, i + 1),
+        configured: i < typed.length,
+      }))
+    : null;
   return (
     <form onSubmit={submitWithoutReset(dispatch)} className="space-y-5" noValidate>
       <input type="hidden" name="courtId" value={court.id} />
@@ -183,6 +197,68 @@ export function CourtSettingsForm({ court, upcoming, sportName }: { court: Court
             </div>
           </Field>
         </div>
+        <div className="mt-4 space-y-3 border-t border-line pt-4">
+          <p className="text-sm font-semibold">Longer bookings (3 or more consecutive slots)</p>
+          <p className="text-xs text-muted">
+            Optional package prices for the whole booking — e.g. 3 slots ₹1,450 is the total for three hours, not added to the 1- and 2-hour prices. A length without its own price is charged the
+            cheapest combination of the packages above.
+          </p>
+          {longer.length ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {longer.map((v, i) => {
+                const slots = i + 3;
+                const err = fieldError(state, `price${slots}h`);
+                return (
+                  <Field key={slots} id={`court-price${slots}h`} label={`${slots} slots · ${slots} hours (₹)`} error={err}>
+                    <div className="relative">
+                      <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-muted">
+                        ₹
+                      </span>
+                      <Input
+                        id={`court-price${slots}h`}
+                        name={`price${slots}h`}
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        value={v}
+                        onChange={(e) => setLonger(longer.map((x, j) => (j === i ? e.target.value : x)))}
+                        className="tabular pl-8"
+                        aria-invalid={!!err}
+                      />
+                    </div>
+                  </Field>
+                );
+              })}
+            </div>
+          ) : null}
+          {fieldError(state, "longerPrices") ? <p className="text-sm text-danger">{fieldError(state, "longerPrices")}</p> : null}
+          <div className="flex flex-wrap gap-2">
+            {longer.length < 22 ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => setLonger([...longer, ""])}>
+                + Add {longer.length + 3}-slot price
+              </Button>
+            ) : null}
+            {longer.length ? (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setLonger(longer.slice(0, -1))}>
+                Remove {longer.length + 2}-slot price
+              </Button>
+            ) : null}
+          </div>
+          {preview ? (
+            <div className="rounded-xl bg-paper px-3 py-2.5 text-xs">
+              <p className="mb-1.5 font-semibold text-ink">What customers pay</p>
+              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-muted">
+                {preview.map((p) => (
+                  <li key={p.slots} className="tabular">
+                    {p.slots} {p.slots === 1 ? "slot" : "slots"}: <span className="font-semibold text-ink">{formatMoney(p.price)}</span>
+                    {p.configured ? "" : "*"}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1.5 text-subtle">* combination of the packages above.</p>
+            </div>
+          ) : null}
+        </div>
         <p className="mt-3 text-xs text-muted">The same price applies at every time of day.</p>
       </fieldset>
 
@@ -223,8 +299,8 @@ export function BookingHoursForm({ hours }: { hours: BookingHours }) {
     <form onSubmit={submitWithoutReset(dispatch)} className="space-y-4" noValidate>
       <FormMessage state={state} />
       <p className="text-sm text-muted">
-        Online bookings must start and end within these hours (every day). The default is 6 AM – 12 AM (midnight): the last two-hour booking is 10 PM – 12 AM and the last one-hour
-        booking 11 PM – 12 AM. Changing them doesn&apos;t affect existing bookings.
+        Online bookings must start and end within these hours (every day), so they also cap how many consecutive slots one booking can have. The default is 6 AM – 12 AM (midnight): the
+        last one-slot booking is 11 PM – 12 AM and a three-slot booking starts by 9 PM. Changing them doesn&apos;t affect existing bookings.
       </p>
       <div className="grid gap-3 sm:max-w-md sm:grid-cols-2">
         <Field id="hours-open" label="First slot starts" error={fieldError(state, "openMinute")}>

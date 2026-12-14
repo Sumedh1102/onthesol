@@ -14,6 +14,7 @@ const catalogue: RateCardCourt[] = COURTS.map((c) => ({
   sport: { slug: c.sport, name: SPORTS.find((s) => s.slug === c.sport)!.name },
   price1h: c.price1h,
   price2h: c.price2h,
+  longerPrices: c.longerPrices ?? [],
   monthly: {
     monthlyPrice1m: c.monthlyPrice1m ?? null,
     monthlyPrice3m: c.monthlyPrice3m ?? null,

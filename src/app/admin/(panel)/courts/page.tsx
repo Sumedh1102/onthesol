@@ -41,6 +41,7 @@ export default async function AdminCourtsPage({ searchParams }: PageProps<"/admi
             {court.surface ? <p className="mt-1 text-xs font-semibold text-neon-ink">{court.surface}</p> : null}
             <p className="mt-2 text-sm text-muted">
               <span className="tabular font-semibold text-ink">{formatMoney(court.price1h)}</span> / 1 h · <span className="tabular font-semibold text-ink">{formatMoney(court.price2h)}</span> / 2 h
+              {court.longerPrices.length ? <> · {court.longerPrices.map((p, i) => <span key={i}><span className="tabular font-semibold text-ink">{formatMoney(p)}</span> / {i + 3} h{i < court.longerPrices.length - 1 ? " · " : ""}</span>)}</> : null}
             </p>
             <p className="mt-1 text-xs text-muted">{court.monthlyPrice1m !== null ? `Monthly from ${formatMoney(court.monthlyPrice1m)}` : "No monthly plans"}</p>
             <p className="mt-1 text-sm text-muted">

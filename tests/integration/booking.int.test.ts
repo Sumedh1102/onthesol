@@ -149,11 +149,13 @@ describe("catalogue", () => {
       await db.update(courts).set({ price1h: 1 }).where(eq(courts.slug, "table-tennis-table-1"));
       await db.update(settings).set({ value: { revision: 2 } }).where(eq(settings.key, CATALOGUE_SETTING));
 
-      expect(await upgradeCatalogue(db)).toMatch(/catalogue revision 3 \(rate-card prices for 1 court\)/);
+      // Revision 3 changes Table Tennis; revision 4 only adds Badminton Court 1's 3-slot package.
+      expect(await upgradeCatalogue(db)).toMatch(/catalogue revision 4 \(rate-card prices for 2 courts\)/);
       const [sport] = await db.select().from(sports).where(eq(sports.slug, "table-tennis"));
       expect(sport!.tagline).toBe(SPORTS.find((s) => s.slug === "table-tennis")!.tagline);
       const [badminton] = await db.select().from(courts).where(eq(courts.slug, "badminton-court-1"));
-      expect(badminton!.price1h).toBe(55_000);
+      expect(badminton!.price1h).toBe(55_000); // the admin's edit is kept
+      expect(badminton!.longerPrices).toEqual([145_000]); // 3 slots = ₹1,450
       const [table] = await db.select().from(courts).where(eq(courts.slug, "table-tennis-table-1"));
       expect([table!.price1h, table!.price2h]).toEqual(RATES["table-tennis-table-1"]);
     } finally {
@@ -213,6 +215,7 @@ describe("rate card — prices computed by the server", () => {
       status: court!.status,
       price1h: 45_000,
       price2h: 80_000,
+      longerPrices: court!.longerPrices,
       monthlyPrice1m: court!.monthlyPrice1m,
       monthlyPrice3m: court!.monthlyPrice3m,
       monthlyPrice6m: court!.monthlyPrice6m,
@@ -282,7 +285,8 @@ describe("booking rules enforced by the backend", () => {
     await expectRejected(hold("basketball-court-1", 24 * H), "RULE_VIOLATION");
     await expectRejected(hold("basketball-court-1", 9 * H + 30), "RULE_VIOLATION");
     await expectRejected(hold("basketball-court-1", 9 * H, 90), "RULE_VIOLATION");
-    await expectRejected(hold("basketball-court-1", 9 * H, 180), "RULE_VIOLATION");
+    await expectRejected(hold("basketball-court-1", 22 * H, 180), "RULE_VIOLATION"); // 3 slots from 10 PM would end 1 AM
+    await expectRejected(hold("basketball-court-1", 9 * H, 0), "RULE_VIOLATION");
     expect((await hold("basketball-court-1", 21 * H)).endMinute).toBe(22 * H); // 9–10 PM is fine
   });
 
@@ -338,9 +342,11 @@ describe("booking rules enforced by the backend", () => {
     expect(await insert(6 * H, 7 * H)).toBeNull(); // 6 AM opening
     expect(await insert(22 * H, 24 * H)).toBeNull(); // 10 PM – midnight
     expect(await insert(5 * H, 6 * H)).toMatch(/outside the booking hours/);
-    expect(await insert(23 * H, 25 * H)).toMatch(/outside the booking hours|one or two hours/);
+    expect(await insert(23 * H, 25 * H)).toMatch(/outside the booking hours|whole number of hours/);
     expect(await insert(9 * H + 30, 10 * H + 30)).toMatch(/start on the hour/);
-    expect(await insert(10 * H, 13 * H)).toMatch(/one or two hours/);
+    expect(await insert(10 * H, 11 * H + 30)).toMatch(/whole number of hours/);
+    expect(await insert(10 * H, 13 * H)).toBeNull(); // 3 consecutive slots
+    expect(await insert(13 * H, 17 * H)).toBeNull(); // 4 consecutive slots
   });
 
   it("follows the booking hours setting in the app and the database alike", async () => {

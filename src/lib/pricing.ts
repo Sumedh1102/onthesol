@@ -33,6 +33,8 @@ export type RateCardCourt = {
   sport: { slug: string; name: string };
   price1h: number;
   price2h: number;
+  /** Package prices for 3, 4, … consecutive slots (may be empty). */
+  longerPrices: number[];
   monthly: MonthlyPrices;
 };
 
@@ -47,6 +49,7 @@ export type TariffRow = {
   courts: { id: string; slug: string; name: string; bookable: boolean; comingSoon: boolean }[];
   price1h: number;
   price2h: number;
+  longerPrices: number[];
   monthly: MonthlyPrices;
 };
 
@@ -62,7 +65,7 @@ export function courtDisplayName(court: { name: string; surface: string | null }
 }
 
 function signature(c: RateCardCourt) {
-  return JSON.stringify([c.price1h, c.price2h, c.monthly.monthlyPrice1m, c.monthly.monthlyPrice3m, c.monthly.monthlyPrice6m, c.monthly.monthlyPrice12m, c.surface ?? ""]);
+  return JSON.stringify([c.price1h, c.price2h, c.longerPrices, c.monthly.monthlyPrice1m, c.monthly.monthlyPrice3m, c.monthly.monthlyPrice6m, c.monthly.monthlyPrice12m, c.surface ?? ""]);
 }
 
 function sportRank(slug: string) {
@@ -91,6 +94,7 @@ export function tariffRows(courts: RateCardCourt[]): TariffRow[] {
         courts: group.map((c) => ({ id: c.id, slug: c.slug, name: c.name, bookable: c.status === "ACTIVE", comingSoon: c.status === "COMING_SOON" })),
         price1h: first.price1h,
         price2h: first.price2h,
+        longerPrices: [...first.longerPrices],
         monthly: { ...first.monthly },
       });
     }

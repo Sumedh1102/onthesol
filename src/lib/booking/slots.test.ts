@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Slot } from "./engine";
 import { parsePlan, planParam } from "./plan";
-import { canStartAt, coveredHours, slotRows } from "./slots";
+import { canStartAt, coveredHours, longestFreeRun, slotRows } from "./slots";
 
 const H = 60;
 const CLOSE = 24 * H;
@@ -52,12 +52,50 @@ describe("slotRows — the unified chronological slot list", () => {
   });
 });
 
+describe("multi-slot bookings — only start times with enough consecutive free hours", () => {
+  it("3 slots: 9 AM starts 9 AM – 12 PM, covering all three hours", () => {
+    const rows = slotRows(day(), 180, CLOSE);
+    expect(canStartAt(rows, 9 * H)).toBe(true);
+    expect(coveredHours(9 * H, 180)).toEqual([9 * H, 10 * H, 11 * H]);
+    // The last 3-slot start is 9 PM; 10 PM and 11 PM would run past midnight.
+    expect(canStartAt(rows, 21 * H)).toBe(true);
+    expect(rows.find((r) => r.startMinute === 22 * H)).toMatchObject({ startable: false, blockedBy: "PAST_CLOSING" });
+  });
+
+  it("3 slots: a booked or closed hour anywhere in the run blocks the start", () => {
+    const rows = slotRows(day({ [11 * H]: "BOOKED", [16 * H]: "BLOCKED" }), 180, CLOSE);
+    expect(canStartAt(rows, 9 * H)).toBe(false); // 9–12 crosses 11 AM
+    expect(canStartAt(rows, 10 * H)).toBe(false);
+    expect(canStartAt(rows, 12 * H)).toBe(true); // 12–3 PM
+    expect(canStartAt(rows, 13 * H)).toBe(true); // 1–4 PM
+    expect(canStartAt(rows, 14 * H)).toBe(false); // crosses the 4 PM closure
+    expect(canStartAt(rows, 17 * H)).toBe(true);
+  });
+
+  it("changing the slot count changes the startable times", () => {
+    const taken = day({ [12 * H]: "BOOKED" });
+    const count = (d: number) => slotRows(taken, d, CLOSE).filter((r) => r.startable).length;
+    expect([60, 120, 180, 240].map(count)).toEqual([17, 15, 13, 11]);
+  });
+
+  it("longestFreeRun: the most consecutive free hours (the stepper's maximum)", () => {
+    expect(longestFreeRun(day(), CLOSE)).toBe(18);
+    expect(longestFreeRun(day({ [12 * H]: "BOOKED" }), CLOSE)).toBe(11); // 1 PM – midnight
+    expect(longestFreeRun(day({ [9 * H]: "HELD", [15 * H]: "BOOKED", [20 * H]: "MAINTENANCE" }), CLOSE)).toBe(5);
+    const allTaken = Object.fromEntries(day().map((s) => [s.startMinute, "BOOKED" as const]));
+    expect(longestFreeRun(day(allTaken), CLOSE)).toBe(0);
+    // Past hours don't count.
+    expect(longestFreeRun(day({ [6 * H]: "PAST", [7 * H]: "PAST", [22 * H]: "BOOKED" }), CLOSE)).toBe(14);
+  });
+});
+
 describe("parsePlan", () => {
   it("reads hourly and monthly plans", () => {
     expect(parsePlan("120")).toEqual({ kind: "hourly", duration: 120 });
     expect(parsePlan("12")).toEqual({ kind: "monthly", months: 12 });
     expect(parsePlan("6")).toEqual({ kind: "monthly", months: 6 });
     expect(parsePlan(undefined, "monthly")).toEqual({ kind: "monthly", months: 1 });
+    expect(parsePlan("180")).toEqual({ kind: "hourly", duration: 180 });
     expect(parsePlan("90")).toBeNull();
     expect(parsePlan("2")).toBeNull();
     expect(planParam({ kind: "hourly", duration: 60 })).toBeNull();

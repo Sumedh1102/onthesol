@@ -40,6 +40,20 @@ function RowLabel({ row }: { row: TariffRow }) {
   );
 }
 
+/** "3 hours ₹1,450" for each longer package of a row (none when the court has none). */
+function LongerPackages({ row, className }: { row: TariffRow; className?: string }) {
+  if (!row.longerPrices.length) return null;
+  return (
+    <span className={cn("block text-[0.72rem] font-semibold text-muted", className)}>
+      {row.longerPrices.map((p, i) => (
+        <span key={i} className="block whitespace-nowrap">
+          {i + 3} hours <span className="tabular text-ink">{formatMoney(p)}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function bookTarget(row: TariffRow) {
   const bookable = row.courts.filter((c) => c.bookable);
   if (!bookable.length) return null;
@@ -52,7 +66,7 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
   return (
     <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-line bg-white shadow-[var(--shadow-card)] lg:block">
       <table className="w-full border-collapse text-left">
-        <caption className="sr-only">Court rental prices in Indian rupees: hourly rental (1 or 2 hours) and monthly rental plans (Monday to Saturday)</caption>
+        <caption className="sr-only">Court rental prices in Indian rupees: hourly rental (package prices for 1, 2 or more consecutive hours) and monthly rental plans (Monday to Saturday)</caption>
         <colgroup>
           <col className="w-[28%]" />
           <col span={2} className="bg-paper/70" />
@@ -105,6 +119,7 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
                 <td className="px-4 py-5 text-center">
                   <span className="tabular block text-xl font-bold">{formatMoney(row.price2h)}</span>
                   {saving > 0 ? <span className="mt-1 block text-[0.7rem] font-bold text-neon-ink">Save {formatMoney(saving)}</span> : null}
+                  <LongerPackages row={row} className="mt-1.5" />
                 </td>
                 {MONTHLY_TERMS.map((t, i) => (
                   <td key={t.key} className={cn("px-4 py-5 text-center", i === 0 && "border-l border-line")}>
@@ -152,6 +167,11 @@ function PricingCards({ rows }: { rows: TariffRow[] }) {
                 </div>
               ))}
             </dl>
+            {row.longerPrices.length ? (
+              <div className="border-b border-line px-5 py-3">
+                <LongerPackages row={row} />
+              </div>
+            ) : null}
             <div className="px-5 pt-4 pb-5">
               <p className="eyebrow text-[0.66rem] text-subtle">Monthly · Mon – Sat</p>
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
@@ -207,7 +227,7 @@ export function RentalPricing({ courts }: { courts: PublicCourt[] }) {
             <p className="rounded-[var(--radius-card)] border border-dashed border-line-strong p-8 text-center text-muted">Prices will be published soon.</p>
           )}
         </div>
-        <p className="mt-4 text-xs text-subtle">All prices in Indian rupees. The two-hour price is a package price for two consecutive hours.</p>
+        <p className="mt-4 text-xs text-subtle">All prices in Indian rupees. Hourly prices are package prices for the whole booking (two consecutive hours cost the 2-hour price, not two 1-hour prices). Book as many consecutive hours as are free; a length without its own package is charged the best combination of the packages shown.</p>
 
         {/* Hourly or monthly: what to do next. */}
         <div className="mt-12 grid gap-5 md:grid-cols-2">
@@ -215,7 +235,7 @@ export function RentalPricing({ courts }: { courts: PublicCourt[] }) {
             <p className="eyebrow text-neon">Hourly rental</p>
             <h3 className="display mt-3 text-[1.75rem]">Book online in minutes</h3>
             <p className="mt-3 max-w-md text-sm leading-relaxed text-ink-muted">
-              Choose a sport, court, date and a one- or two-hour slot, and pay securely with Razorpay. Your court is confirmed as soon as the payment is verified.
+              Choose a sport, court, date and how many consecutive one-hour slots you need, and pay securely with Razorpay. Your court is confirmed as soon as the payment is verified.
             </p>
             <BookLink type="hourly" className={buttonClass({ variant: "primary", size: "lg" }, "mt-6")}>
               Book by the hour <ArrowRight aria-hidden className="size-4" />

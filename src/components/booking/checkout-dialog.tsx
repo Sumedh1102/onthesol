@@ -8,7 +8,9 @@ import { Dialog } from "@/components/ui/dialog";
 import { Alert, Field, Input, Textarea } from "@/components/ui/field";
 import { Button, buttonClass, Spinner } from "@/components/ui/button";
 import { PICKLEBALL_NOTICE } from "@/content/sports";
+import { slotLabel } from "@/lib/booking/rules";
 import { formatDate, formatDuration, formatMinutes, formatMoney, formatPeriod, formatTimeRange } from "@/lib/format";
+import { formatPercent } from "@/lib/offers";
 import { cn } from "@/lib/utils";
 import { api, ApiError } from "./api";
 import { openRazorpay, type CheckoutParams, type RazorpaySuccess } from "./razorpay-checkout";
@@ -30,11 +32,20 @@ export type CheckoutSelection = {
   playingDays: number | null;
   startMinute: number;
   duration: number;
-  /** Rate-card price shown in the wizard; the server computes the amount actually charged. */
+  /** Number of consecutive one-hour slots (1 for monthly rentals: one hour a day). */
+  slots: number;
+  /** Base amount: the court's package price for the slots (or the plan price). */
+  subtotal: number;
+  /** Offer discount previewed in the wizard. */
+  discount: number;
+  /** Final amount previewed in the wizard; the server computes the amount actually charged. */
   price: number;
+  offer: { id: string; name: string; discountBps: number } | null;
 };
 
-type Session = { code: string; token: string; receiptUrl: string; amount: number; holdExpiresAt: string | null; checkout: CheckoutParams };
+/** The server's own breakdown of what is charged (never the browser's numbers). */
+type Amounts = { subtotal: number; discount: number; amount: number; offer: { name: string; discountBps: number } | null };
+type Session = Amounts & { code: string; token: string; receiptUrl: string; holdExpiresAt: string | null; checkout: CheckoutParams };
 type Step = "details" | "review" | "verifying" | "notPaid" | "expired" | "error";
 type Customer = { name: string; email: string; phone: string; notes: string };
 type Errors = Partial<Record<keyof Customer, string>>;
@@ -67,8 +78,9 @@ function useCountdown(until: string | null) {
   return Math.max(0, Math.floor((new Date(until).getTime() - now) / 1000));
 }
 
-function SummaryRows({ s, amount }: { s: CheckoutSelection; amount: number }) {
+function SummaryRows({ s, amounts }: { s: CheckoutSelection; amounts: Amounts }) {
   const monthly = s.type === "monthly";
+  const amount = amounts.amount;
   const rows: [string, string][] = [
     ["Booking type", monthly ? `${(s.months ?? 1) >= 6 ? "Long-term" : "Monthly"} rental · ${s.months} ${s.months === 1 ? "month" : "months"}` : "Hourly"],
     ["Sport", s.sportName],
@@ -84,7 +96,8 @@ function SummaryRows({ s, amount }: { s: CheckoutSelection; amount: number }) {
           ["Date", formatDate(s.date, "long")],
           ["Start time", formatMinutes(s.startMinute)],
           ["End time", formatMinutes(s.startMinute + s.duration)],
-          ["Duration", formatDuration(s.duration)],
+          ["Number of slots", slotLabel(s.slots)],
+          ["Total duration", formatDuration(s.duration)],
         ]) as [string, string][]),
   ];
   return (
@@ -97,11 +110,19 @@ function SummaryRows({ s, amount }: { s: CheckoutSelection; amount: number }) {
           </div>
         ))}
         <div className="flex justify-between gap-4 px-4 py-2.5">
-          <dt className="text-muted">{monthly ? `${s.months} ${s.months === 1 ? "month" : "months"} · ${formatPeriod(s.date, s.endDate)}` : `Court rental · ${formatDuration(s.duration)}`}</dt>
-          <dd className="tabular text-right font-medium">{formatMoney(amount)}</dd>
+          <dt className="text-muted">{monthly ? `Base amount · ${s.months} ${s.months === 1 ? "month" : "months"}` : `Base amount · ${slotLabel(s.slots)}`}</dt>
+          <dd className="tabular text-right font-medium">{formatMoney(amounts.subtotal)}</dd>
         </div>
+        {amounts.offer && amounts.discount > 0 ? (
+          <div className="flex justify-between gap-4 bg-sun-soft px-4 py-2.5">
+            <dt className="font-semibold text-ink">
+              {amounts.offer.name} ({formatPercent(amounts.offer.discountBps)} OFF)
+            </dt>
+            <dd className="tabular text-right font-semibold text-neon-ink">−{formatMoney(amounts.discount)}</dd>
+          </div>
+        ) : null}
         <div className="flex items-baseline justify-between gap-4 bg-ink px-4 py-3 text-white">
-          <dt className="font-semibold">Total payable</dt>
+          <dt className="font-semibold">Final payable amount</dt>
           <dd className="display tabular text-[1.7rem] leading-none text-neon">{formatMoney(amount)}</dd>
         </div>
       </dl>
@@ -155,7 +176,8 @@ export function CheckoutDialog({
   }, [secondsLeft, session, step]);
 
   if (!selection) return null;
-  const amount = session?.amount ?? selection.price;
+  const amounts: Amounts = session ?? { subtotal: selection.subtotal, discount: selection.discount, amount: selection.price, offer: selection.offer };
+  const amount = amounts.amount;
 
   // Resolves once the server has answered, so the slot grid refreshes after the hold is gone.
   const release = (): Promise<unknown> => {
@@ -239,6 +261,12 @@ export function CheckoutDialog({
       });
       setSession(s);
       setBusy(false);
+      // The server decides the amount. If it differs from the preview (an offer started or ended
+      // meanwhile), show the new breakdown and let the customer confirm before paying.
+      if (s.amount !== selection.price) {
+        setProblem({ message: `The price was updated to ${formatMoney(s.amount)} (see the breakdown above). Your slot is held — pay when ready.` });
+        return;
+      }
       await launch(s.checkout, s);
     } catch (err) {
       setBusy(false);
@@ -318,7 +346,18 @@ export function CheckoutDialog({
           </div>
         ) : step === "review" ? (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <button type="button" onClick={() => setStep("details")} disabled={busy} className="inline-flex items-center gap-1.5 self-start text-sm font-semibold text-muted hover:text-ink">
+            <button
+              type="button"
+              onClick={() => {
+                // A slot held at a changed price is let go: new details mean a new hold.
+                if (session) {
+                  void release().then(onReleased);
+                  setSession(null);
+                  setProblem(null);
+                }
+                setStep("details");
+              }}
+              disabled={busy} className="inline-flex items-center gap-1.5 self-start text-sm font-semibold text-muted hover:text-ink">
               <ArrowLeft className="size-4" /> Edit details
             </button>
             {problem?.slotLost ? (
@@ -326,7 +365,7 @@ export function CheckoutDialog({
                 Choose another time
               </Button>
             ) : (
-              <Button size="lg" onClick={pay} disabled={busy} className="w-full sm:w-auto">
+              <Button size="lg" onClick={session ? () => void launch(session.checkout, session) : pay} disabled={busy} className="w-full sm:w-auto">
                 {busy ? <Spinner /> : <Lock className="size-4" />}
                 {busy ? "Reserving your slot…" : `Pay ${formatMoney(amount)} securely`}
               </Button>
@@ -414,7 +453,7 @@ export function CheckoutDialog({
 
       {step === "review" ? (
         <div className="space-y-4">
-          <SummaryRows s={selection} amount={amount} />
+          <SummaryRows s={selection} amounts={amounts} />
           {selection.sportSlug === "pickleball" ? (
             <p className="flex gap-2.5 rounded-[var(--radius-control)] border border-line bg-paper px-4 py-3 text-sm font-medium">
               <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-neon-ink" />
@@ -428,7 +467,7 @@ export function CheckoutDialog({
             </p>
           </div>
           {problem ? (
-            <Alert tone="danger" title={problem.slotLost ? "This slot is no longer available" : "Couldn't start the payment"}>
+            <Alert tone={session && !problem.slotLost ? "warning" : "danger"} title={problem.slotLost ? "This slot is no longer available" : session ? "Please check the amount" : "Couldn't start the payment"}>
               {problem.message}
             </Alert>
           ) : (
@@ -480,7 +519,7 @@ export function CheckoutDialog({
               </span>
             </p>
           ) : null}
-          <SummaryRows s={selection} amount={amount} />
+          <SummaryRows s={selection} amounts={amounts} />
         </div>
       ) : null}
 

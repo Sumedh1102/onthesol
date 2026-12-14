@@ -68,6 +68,7 @@ export async function getHomeData() {
       status: court.status,
       price1h: court.price1h,
       price2h: court.price2h,
+      longerPrices: court.longerPrices,
       monthly,
       sport: { slug: sport.slug, name: sport.name },
       freeToday: snap?.freeToday ?? 0,

@@ -101,13 +101,14 @@ export default async function AdminCourtPage({ params, searchParams }: PageProps
                 <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line">
                   {(
                     [
-                      ["1 hour", court.price1h],
-                      ["2 hours", court.price2h],
+                      ["1 slot (1 hour)", court.price1h],
+                      ["2 slots (2 hours)", court.price2h],
+                      ...court.longerPrices.map((p, i) => [`${i + 3} slots (${i + 3} hours)`, p] as const),
                       ["Monthly · 1 month", court.monthlyPrice1m],
                       ["Monthly · 3 months", court.monthlyPrice3m],
                       ["Monthly · 6 months", court.monthlyPrice6m],
                       ["Monthly · 12 months", court.monthlyPrice12m],
-                    ] as const
+                    ] as (readonly [string, number | null])[]
                   ).map(([label, value]) => (
                     <div key={label} className="bg-white px-4 py-3">
                       <dt className="text-xs text-subtle">{label}</dt>

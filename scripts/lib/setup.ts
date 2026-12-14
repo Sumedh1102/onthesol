@@ -44,7 +44,7 @@ export async function ensureCatalogue(db: Db) {
   const sportId = (slug: string) => sportRows.find((r) => r.slug === slug)!.id;
   const newCourts = await db
     .insert(schema.courts)
-    .values(COURTS.map(({ sport, revision: _, ...c }) => ({ ...c, sportId: sportId(sport) })))
+    .values(COURTS.map(({ sport, revision: _, longerPricesRevision: __, ...c }) => ({ ...c, sportId: sportId(sport) })))
     .onConflictDoNothing({ target: schema.courts.slug })
     .returning({ name: schema.courts.name });
   if (newCourts.length) done.push(`courts: ${newCourts.map((c) => c.name).join(", ")}`);
@@ -94,7 +94,17 @@ export async function upgradeCatalogue(db: Db): Promise<string | null> {
           monthlyPrice3m: c.monthlyPrice3m ?? null,
           monthlyPrice6m: c.monthlyPrice6m ?? null,
           monthlyPrice12m: c.monthlyPrice12m ?? null,
+          longerPrices: c.longerPrices ?? [],
         })
+        .where(eq(schema.courts.slug, c.slug))
+        .returning({ slug: schema.courts.slug });
+      if (hit) updated.push(hit.slug);
+    }
+    // Entries whose only newer change is their longer-booking packages: set just those.
+    for (const c of COURTS.filter((e) => !changed(e) && (e.longerPricesRevision ?? 0) > current)) {
+      const [hit] = await tx
+        .update(schema.courts)
+        .set({ longerPrices: c.longerPrices ?? [] })
         .where(eq(schema.courts.slug, c.slug))
         .returning({ slug: schema.courts.slug });
       if (hit) updated.push(hit.slug);

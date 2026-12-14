@@ -11,16 +11,16 @@ import { cn } from "@/lib/utils";
 const range = (start: number, end: number) => `${formatMinutes(start)} – ${formatMinutes(end)}`;
 
 function rowNote(row: SlotRow, duration: number): string {
-  if (row.blockedBy === "NEXT_TAKEN") return "Next hour unavailable";
+  if (row.blockedBy === "NEXT_TAKEN") return duration > 120 ? `Not ${duration / 60} free hours in a row` : "Next hour unavailable";
   if (row.blockedBy === "PAST_CLOSING") return `${formatDuration(duration)} would run past closing`;
   return row.label ?? "";
 }
 
 /**
  * The day's slots as ONE chronological list (6:00 AM – 7:00 AM … 11:00 PM – 12:00 AM), no
- * morning/afternoon/evening split. Each row is one hour; the chosen duration decides how many
- * consecutive rows a booking takes. Clicking a start time selects the whole booking: for two
- * hours, 1:00 PM selects 1–2 PM and 2–3 PM together and shows them as one 1:00 – 3:00 PM block.
+ * morning/afternoon/evening split. Each row is one hour; the chosen number of slots decides how
+ * many consecutive rows a booking takes. Clicking a start time selects the whole booking: for
+ * three slots, 9:00 AM selects 9–10, 10–11 and 11–12 together as one 9:00 AM – 12:00 PM block.
  * A start time is only enabled when every hour it needs is free and the booking ends by closing.
  */
 export function TimeSlotList({
@@ -34,9 +34,9 @@ export function TimeSlotList({
 }: {
   /** One-hour availability of the court for the day (or every playing day of a rental). */
   slots: Slot[];
-  /** Booking length in minutes (60 or 120). */
+  /** Booking length in minutes (a whole number of hours). */
   duration: number;
-  /** Price of a booking of this length (or plan), shown on start times. */
+  /** Final price of a booking of this length (or plan), shown on start times. */
   price: number;
   closeMinute: number;
   selected: number | null;
@@ -57,7 +57,7 @@ export function TimeSlotList({
         <span>
           <span className="font-semibold text-ink">{free}</span> of {rows.length} start times free{duration > 60 ? ` for ${formatDuration(duration)}` : ""}
         </span>
-        {duration > 60 ? <span>Pick a start time: the next hour is added automatically.</span> : null}
+        {duration > 60 ? <span>Pick a start time: the following {duration === 120 ? "hour is" : `${duration / 60 - 1} hours are`} added automatically.</span> : null}
       </p>
       <ol aria-label="Time slots" className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-white">
         {rows.map((row) => {

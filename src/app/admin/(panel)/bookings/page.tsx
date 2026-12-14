@@ -131,7 +131,10 @@ export default async function AdminBookingsPage({ searchParams }: PageProps<"/ad
                     </td>
                     <td className="tabular px-4 py-3 whitespace-nowrap">{formatMinutes(b.startMinute)}</td>
                     <td className="tabular px-4 py-3 whitespace-nowrap">{formatMinutes(b.endMinute)}</td>
-                    <td className="tabular px-4 py-3">{formatMoney(b.total)}</td>
+                    <td className="tabular px-4 py-3">
+                      {formatMoney(b.total)}
+                      {b.discount > 0 ? <span className="block text-xs font-normal text-neon-ink">{b.offerName ?? "Discount"} −{formatMoney(b.discount)}</span> : null}
+                    </td>
                     <td className="px-4 py-3">
                       <BookingStatusBadge status={b.status} holdExpiresAt={b.holdExpiresAt} />
                     </td>

@@ -54,7 +54,11 @@ export async function POST(req: Request) {
           code: booking.code,
           token: bookingAccessToken(booking.code),
           receiptUrl: bookingReceiptPath(booking.code),
+          // The server's breakdown: base amount, offer discount and the amount Razorpay charges.
+          subtotal: booking.subtotal,
+          discount: booking.discount,
           amount: booking.total,
+          offer: booking.offerName && booking.offerDiscountBps ? { name: booking.offerName, discountBps: booking.offerDiscountBps } : null,
           holdExpiresAt: booking.holdExpiresAt?.toISOString() ?? null,
           checkout,
         },

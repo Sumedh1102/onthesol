@@ -62,17 +62,32 @@ export function webhookSignature(body: string) {
   return createHmac("sha256", E2E.webhookSecret).update(body).digest("hex");
 }
 
+/** Sets the "number of slots" stepper to `n` (it must already show availability for the court and date). */
+export async function setSlots(page: Page, n: number) {
+  const qty = page.locator("#book").getByRole("group", { name: "Number of slots" });
+  const count = qty.getByTestId("slot-count");
+  for (let i = 0; i < 30; i++) {
+    const current = Number(await count.textContent());
+    if (current === n) return;
+    const button = qty.getByRole("button", { name: current < n ? "Add one slot" : "Remove one slot" });
+    await expect(button).toBeEnabled();
+    await button.click();
+    await expect(count).toHaveText(String(current < n ? current + 1 : current - 1));
+  }
+  throw new Error(`Couldn't set ${n} slots`);
+}
+
 /**
- * Sport → Court → Date → Duration → Time slot. On a sport's own page (/book/<sport>) the sport is
- * fixed and its step is skipped.
+ * Sport → Court → Date → Number of slots → Time slot. On a sport's own page (/book/<sport>) the
+ * sport is fixed and its step is skipped.
  */
-export async function chooseSlot(page: Page, opts: { sport: string; court: string; date: string; duration: "1 hour" | "2 hours"; start: string }) {
+export async function chooseSlot(page: Page, opts: { sport: string; court: string; date: string; slots: number; start: string }) {
   const book = page.locator("#book");
   const sports = book.getByRole("group", { name: "Sport" });
   if (await sports.count()) await sports.getByRole("button", { name: new RegExp(opts.sport, "i") }).click();
   await book.getByRole("group", { name: "Court" }).getByRole("button", { name: new RegExp(opts.court) }).click();
   await book.locator(`[data-date="${opts.date}"]`).click();
-  await book.getByRole("group", { name: "Duration" }).getByRole("button", { name: opts.duration }).click();
+  await setSlots(page, opts.slots);
   const slot = book.getByRole("button", { name: new RegExp(`^${opts.start.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} to`) });
   await expect(slot).toBeEnabled();
   await slot.click();

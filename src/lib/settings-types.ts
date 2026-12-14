@@ -2,7 +2,7 @@
 import { DEFAULT_BOOKING_HOURS } from "@/lib/booking/rules";
 
 /**
- * Configurable booking parameters. Durations (one or two hours, on the hour) are fixed rules
+ * Configurable booking parameters. Durations (whole one-hour slots, on the hour) are fixed rules
  * (lib/booking/rules.ts); prices live on each court (rate card), not here.
  */
 export type BookingSettings = {

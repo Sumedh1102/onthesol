@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PLAN_MONTHS } from "@/lib/booking/monthly";
+import { isDuration } from "@/lib/booking/rules";
 
 /** Shared input schemas (server actions and API routes; safe to import on the client). */
 
@@ -31,7 +32,8 @@ export const optionalText = (max = 500) =>
     .transform((v) => v || null);
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a valid date");
 export const uuid = z.uuid();
-export const durationSchema = z.coerce.number().pipe(z.union([z.literal(60), z.literal(120)], { error: "Bookings are for one or two hours" }));
+/** Booking length in minutes: a whole number of one-hour slots (60, 120, 180, …). The booking hours cap it further on the server. */
+export const durationSchema = z.coerce.number().refine(isDuration, { error: "Bookings are for a whole number of one-hour slots" });
 
 /** Sport slugs come from the database (lowercase words and hyphens), not a fixed list. */
 export const sportSlugSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Unknown sport").max(60);
