@@ -76,12 +76,13 @@ describe("2-hour bookings reserve two consecutive hours", () => {
   });
 
   it("lets only one of many simultaneous overlapping requests through", async () => {
+    // Every request covers 11 AM – 12 PM, so any two of them overlap and exactly one can win.
     const attempts = await Promise.allSettled([
       hourly("pickleball-court-1", DAY, 11 * H, 120),
-      hourly("pickleball-court-1", DAY, 12 * H, 60),
       hourly("pickleball-court-1", DAY, 11 * H, 60),
-      hourly("pickleball-court-1", DAY, 12 * H, 120),
       hourly("pickleball-court-1", DAY, 10 * H, 120),
+      hourly("pickleball-court-1", DAY, 10 * H, 180),
+      hourly("pickleball-court-1", DAY, 11 * H, 180),
     ]);
     expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
   });
