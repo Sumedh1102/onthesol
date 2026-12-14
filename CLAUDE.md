@@ -16,7 +16,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Scripts that import `src/server/*` modules marked `server-only` must run with `tsx --conditions=react-server`, as `db:seed` / `db:deploy` / `admin` do.
 - `next/image` `quality` must be one of `images.qualities` in `next.config.ts` (70, 75, 80); any other value logs a console warning that fails the E2E `consoleErrors` checks.
 - `npm run db:reset` drops every schema (it refuses only when `NODE_ENV=production`); development databases only.
-- Demo admin after `db:seed`: `admin@example.com` / `onthesol@123`. Admin sign-in is rate-limited (6 attempts per account / 20 per IP per 15 min, in the shared `rate_limits` table): scripted logins against a dev database can lock you out — clear that table.
+- Demo admin after `db:seed`: `admin@example.com` / `onthesol@123`. Admin accounts from the CLI: `npm run admin -- create <email> "Name"` · `password <email>` · `deactivate <email>` · `list`. Environment variables are documented in README.md ("Environment variables") and `.env.example`.
+- Rate limits live in the shared `rate_limits` table: admin sign-in (6 attempts per account / 20 per IP per 15 min) and `POST /api/bookings` (12 per IP per 10 min, key `booking:<ip>`). Scripted logins can lock you out of a dev database, and an E2E test that creates many bookings hits 429s: clear the relevant keys (`DELETE FROM rate_limits WHERE key LIKE 'booking:%'`), as the offer E2E test does.
 
 ## Architecture
 
