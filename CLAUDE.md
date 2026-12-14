@@ -34,7 +34,7 @@ Booking status flow: PENDING → PAYMENT_INITIATED → PAID → CONFIRMED (+ CAN
 
 `src/instrumentation.ts` runs `lib/env-check.ts` at startup: in production the server refuses to boot with a short/placeholder `AUTH_SECRET` or half-configured/malformed Razorpay keys; missing keys only disable online booking. Check this first when a deployment 500s everywhere.
 
-Facility copy (name, contact placeholders, opening-hours placeholder) is in `src/content/site.ts`, sport copy in `src/content/sports.ts`; `site.url` falls back to Vercel's production URL when `NEXT_PUBLIC_SITE_URL` is unset. Imagery in `src/assets/images` are illustrative 3D renders; the logo emblem is `src/assets/brand/on-the-sol-emblem.png`.
+Facility copy (name, contact placeholders, opening-hours placeholder) is in `src/content/site.ts`, sport copy in `src/content/sports.ts`; `site.url` falls back to Vercel's production URL when `NEXT_PUBLIC_SITE_URL` is unset. Imagery in `src/assets/images` are illustrative 3D renders; the logo is the academy's original artwork `src/assets/brand/on-the-sol-logo.jpg` (square, white background; never crop or redraw it), rendered only by `Wordmark` in `components/brand/wordmark.tsx` (`tone="light"` puts it on a white tile for green surfaces).
 
 Theme: forest green + sun orange + cream (white header with dark text; hero, footer and admin sidebar green; content sections cream with white cards) — see the theme note in AGENTS.md. There are no scroll-reveal animations.
 

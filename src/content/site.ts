@@ -13,14 +13,14 @@
 
 export const site = {
   name: "On The Sol Sports Academy",
-  /** The two lines of the logo lockup. */
-  brand: { primary: "On The Sol", secondary: "Sports Academy" },
+  /** The brand name as written on the logo (also used in short labels). */
+  brand: { primary: "On The Sol" },
   /** The motto on the academy's logo. */
   motto: "Sol To Success!",
   /** Shown under the wordmark and in page titles. */
   descriptor: "Badminton · Pickleball · Basketball · Table Tennis",
   description:
-    "Badminton, pickleball and basketball court rentals at On The Sol Sports Academy, with table tennis coming soon. Book a court online from 6 AM to midnight with live availability and secure Razorpay checkout — by the hour or for 1, 3, 6 or 12 months.",
+    "Badminton, pickleball, basketball and table tennis rentals at On The Sol Sports Academy. Book a court online from 6 AM to midnight with live availability and secure Razorpay checkout — by the hour or for 1, 3, 6 or 12 months.",
   url: (
     process.env.NEXT_PUBLIC_SITE_URL ||
     (process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000")

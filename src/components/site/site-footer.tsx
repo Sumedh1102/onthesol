@@ -19,7 +19,7 @@ export function SiteFooter() {
       <div className="mx-auto max-w-7xl px-4 pt-16 pb-10 sm:px-6 lg:px-8">
         <div className="grid gap-12 sm:grid-cols-2 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
           <div className="sm:col-span-2 md:col-span-1">
-            <Wordmark />
+            <Wordmark size="lg" />
             <p className="mt-5 max-w-xs text-sm leading-relaxed text-ink-muted">{site.descriptor}. Book a court online, pay securely and play — by the hour or on a monthly plan — or ask about coaching.</p>
             <p className="mt-4 font-display text-lg font-black text-neon uppercase italic">{site.motto}</p>
             <SocialLinks tone="light" className="mt-6" />

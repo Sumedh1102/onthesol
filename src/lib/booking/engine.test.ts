@@ -5,7 +5,7 @@ import { checkSlotRules, DEFAULT_BOOKING_HOURS, describeHours, hourMarks, normal
 
 const H = 60;
 
-/** The five catalogue courts, as the engine sees them (prices straight from the rate card). */
+/** The six catalogue courts, as the engine sees them (prices straight from the rate card). */
 const courts: CourtForAvailability[] = COURTS.map((c) => ({
   id: c.slug,
   slug: c.slug,
@@ -28,6 +28,7 @@ describe("priceForDuration — exact rate-card prices (paise)", () => {
     ["pickleball-court-1", 40_000, 70_000], // ₹400 / ₹700
     ["pickleball-court-2", 40_000, 70_000], // same published tariff
     ["basketball-court-1", 70_000, 130_000], // ₹700 / ₹1,300
+    ["table-tennis-table-1", 40_000, 70_000], // ₹400 / ₹700 (table tennis price list)
   ];
   for (const [slug, oneHour, twoHours] of expected) {
     it(`${slug}: ₹${oneHour / 100} for 1 hour, ₹${twoHours / 100} for 2 hours`, () => {
@@ -149,9 +150,9 @@ describe("checkSlotRules — durations and alignment", () => {
 });
 
 describe("computeAvailability — slot states", () => {
-  it("returns all five courts with 18 one-hour slots each (6 AM – midnight)", () => {
+  it("returns all six courts with 18 one-hour slots each (6 AM – midnight)", () => {
     const result = computeAvailability({ ...base, duration: 60 });
-    expect(result.courts).toHaveLength(5);
+    expect(result.courts).toHaveLength(6);
     for (const c of result.courts) expect(c.slots).toHaveLength(18);
   });
 

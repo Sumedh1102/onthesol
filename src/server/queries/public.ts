@@ -29,7 +29,7 @@ export type PublicSport = {
   /** Courts listed as coming soon. */
   comingSoonCount: number;
   /**
-   * No court of this sport is open (none set up yet, e.g. Table Tennis, or all coming soon):
+   * No court of this sport is open (none set up yet, or all coming soon):
    * the sport is shown with a "Coming soon" badge and can't be booked.
    */
   comingSoon: boolean;

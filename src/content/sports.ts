@@ -24,6 +24,8 @@ export type SportContent = {
   imageAlt: string;
   /** CSS object-position that keeps the equipment in frame in portrait crops. */
   focus: string;
+  /** What one bookable unit is called in counts ("2 courts"); defaults to "court". */
+  unit?: string;
 };
 
 export const PICKLEBALL_NOTICE = "Paddle included. Ball needs to be purchased separately.";
@@ -63,17 +65,18 @@ export const SPORTS_CONTENT: readonly SportContent[] = [
     focus: "46% 50%",
   },
   {
-    // Coming soon: the academy hasn't published its tables or prices yet, so no counts or
-    // prices are stated here (the sport has no courts in the database until it opens).
+    // Prices come from the database (the academy's table tennis price list); no table count is
+    // stated here because the academy hasn't published one.
     slug: "table-tennis",
     name: "Table Tennis",
-    headline: "Fast rallies, coming soon.",
-    summary: "Table tennis is on its way to the academy. Online booking opens as soon as the tables and prices are announced.",
+    headline: "Fast rallies, quick reflexes.",
+    summary: "Book a table tennis table by the hour for a quick session with friends, or reserve a regular slot on a monthly plan.",
     highlights: [],
     notice: null,
     image: tableTennisImage,
     imageAlt: "Illustration of a blue table tennis table with a net, two paddles and table tennis balls under arena lights",
     focus: "50% 60%",
+    unit: "table",
   },
 ];
 

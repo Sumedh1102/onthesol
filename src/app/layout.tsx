@@ -25,6 +25,7 @@ export const metadata: Metadata = {
     "pickleball court rental",
     "basketball court booking",
     "basketball court rental",
+    "table tennis table booking",
     "monthly court rental",
     "sports academy",
     "badminton coaching",

@@ -141,7 +141,7 @@ src/server/services/     bookings (holds under a court lock), admin, scheduled j
 src/server/payments/     Razorpay client + payment lifecycle
 src/server/auth/         admin sessions (scrypt passwords, revocable sessions)
 src/assets/images/       3D-rendered sports imagery (illustrative)
-src/assets/brand/        the academy's logo emblem (cut from its rate card)
+src/assets/brand/        the academy's original logo (on-the-sol-logo.jpg, used unmodified)
 drizzle/                 migrations (0001 EXCLUDE constraint, 0004 archive, 0005 rate card + rules trigger)
 scripts/                 release step, setup, demo seed, admin CLI
 tests/                   integration + Playwright E2E, fake Razorpay API
@@ -187,8 +187,9 @@ These tests don't replace a test-mode payment with real Razorpay keys before goi
 
 The court images are illustrative 3D renders made for this project, not photos of the
 facility (Court 2's render was recoloured to show its wooden finish); replace them with real
-photography when available (`src/assets/images`). The logo emblem in `src/assets/brand` was cut
-from the rate card image; replace it with the original artwork file when available.
+photography when available (`src/assets/images`). The logo in `src/assets/brand` is the academy's
+original artwork, shown unmodified by `src/components/brand/wordmark.tsx` (on a white tile over
+green backgrounds). The Table Tennis image is an illustrative render too.
 
 ## Upgrading from the academy-management version
 

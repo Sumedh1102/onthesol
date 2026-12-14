@@ -3,10 +3,11 @@
  * non-destructive: it adds what is missing, never deletes anything and never touches
  * bookings, payments or passwords that already exist.
  *  - default booking and notification settings
- *  - the three sports and five courts (matched by slug)
+ *  - the catalogue's sports and courts (matched by slug)
  *  - catalogue upgrades: when catalogue.ts has a newer CATALOGUE_REVISION than the database
- *    (settings key `catalogue`), the catalogue courts' rate-card prices, surfaces and copy are
- *    applied once, by slug. Later admin edits are kept. Existing bookings keep the amount paid.
+ *    (settings key `catalogue`), the rate-card prices, surfaces and copy of the catalogue
+ *    entries changed since the database's revision are applied once, by slug. Later admin
+ *    edits are kept. Existing bookings keep the amount paid.
  *  - an administrator for ADMIN_EMAIL with ADMIN_PASSWORD (only if that account doesn't exist
  *    yet, or exists without a password)
  */
@@ -36,14 +37,14 @@ export async function ensureCatalogue(db: Db) {
     .returning({ key: schema.settings.key });
   if (inserted.length) done.push(`settings (${inserted.map((r) => r.key).join(", ")})`);
 
-  const newSports = await db.insert(schema.sports).values(SPORTS).onConflictDoNothing({ target: schema.sports.slug }).returning({ slug: schema.sports.slug });
+  const newSports = await db.insert(schema.sports).values(SPORTS.map(({ revision: _, ...s }) => s)).onConflictDoNothing({ target: schema.sports.slug }).returning({ slug: schema.sports.slug });
   if (newSports.length) done.push(`sports: ${newSports.map((s) => s.slug).join(", ")}`);
 
   const sportRows = await db.select({ id: schema.sports.id, slug: schema.sports.slug }).from(schema.sports);
   const sportId = (slug: string) => sportRows.find((r) => r.slug === slug)!.id;
   const newCourts = await db
     .insert(schema.courts)
-    .values(COURTS.map(({ sport, ...c }) => ({ ...c, sportId: sportId(sport) })))
+    .values(COURTS.map(({ sport, revision: _, ...c }) => ({ ...c, sportId: sportId(sport) })))
     .onConflictDoNothing({ target: schema.courts.slug })
     .returning({ name: schema.courts.name });
   if (newCourts.length) done.push(`courts: ${newCourts.map((c) => c.name).join(", ")}`);
@@ -51,21 +52,21 @@ export async function ensureCatalogue(db: Db) {
   const upgraded = await upgradeCatalogue(db);
   if (upgraded) done.push(upgraded);
 
-  // Courts from an earlier setup that aren't part of the five stay visible until an admin
+  // Courts from an earlier setup that aren't in the catalogue stay visible until an admin
   // deactivates them; point that out instead of guessing.
   const extra = await db
     .select({ name: schema.courts.name })
     .from(schema.courts)
     .where(and(notInArray(schema.courts.slug, COURTS.map((c) => c.slug)), ne(schema.courts.status, "INACTIVE")));
   if (extra.length) {
-    console.warn(`⚠️  Courts outside the standard five are still bookable: ${extra.map((c) => c.name).join(", ")}. Set them to Inactive in /admin/courts if they no longer exist.`);
+    console.warn(`⚠️  Courts outside the catalogue are still bookable: ${extra.map((c) => c.name).join(", ")}. Set them to Inactive in /admin/courts if they no longer exist.`);
   }
   return done;
 }
 
 /**
  * Applies the catalogue's current prices, surfaces and descriptions to the catalogue courts
- * (by slug) and sports once per CATALOGUE_REVISION. Serialised with a row lock on the
+ * and sports (by slug) changed after the database's revision, once per CATALOGUE_REVISION. Serialised with a row lock on the
  * `catalogue` settings row, so instances booting together apply it once.
  */
 export async function upgradeCatalogue(db: Db): Promise<string | null> {
@@ -75,11 +76,13 @@ export async function upgradeCatalogue(db: Db): Promise<string | null> {
     const current = Number((row?.value as { revision?: unknown } | undefined)?.revision) || 0;
     if (current >= CATALOGUE_REVISION) return null;
 
-    for (const sport of SPORTS) {
+    // Entries without a revision date from revision 2 (the rate card).
+    const changed = (e: { revision?: number }) => (e.revision ?? 2) > current;
+    for (const sport of SPORTS.filter(changed)) {
       await tx.update(schema.sports).set({ tagline: sport.tagline, description: sport.description }).where(eq(schema.sports.slug, sport.slug));
     }
     const updated: string[] = [];
-    for (const c of COURTS) {
+    for (const c of COURTS.filter(changed)) {
       const [hit] = await tx
         .update(schema.courts)
         .set({

@@ -26,9 +26,13 @@ export function SportIcon({ sport, className }: { sport: string; className?: str
         </g>
       ) : sport === "table-tennis" ? (
         <g {...common}>
-          <circle cx="13" cy="12" r="8" />
-          <path d="m18.5 17.8 6.2 6.2" strokeWidth="3" />
-          <circle cx="24.5" cy="8" r="2.6" />
+          {/* paddle */}
+          <circle cx="11" cy="9.5" r="6" />
+          <path d="m15.3 13.8 3.6 3.6" strokeWidth="3" />
+          {/* ball */}
+          <circle cx="24" cy="9" r="2.2" fill="currentColor" />
+          {/* table with net and legs */}
+          <path d="M3 23.5h26M16 20v3.5M6.5 23.5V28M25.5 23.5V28" />
         </g>
       ) : (
         <g {...common}>

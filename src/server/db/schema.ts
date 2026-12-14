@@ -145,7 +145,7 @@ export const sports = pgTable(
   "sports",
   {
     id: id(),
-    /** badminton | pickleball | basketball | table-tennis (a sport with no courts is shown as coming soon). */
+    /** badminton | pickleball | basketball | table-tennis (a sport with no open courts is shown as coming soon). */
     slug: varchar("slug", { length: 60 }).notNull().unique(),
     name: varchar("name", { length: 60 }).notNull(),
     tagline: varchar("tagline", { length: 160 }),

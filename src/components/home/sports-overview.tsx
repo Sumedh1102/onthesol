@@ -6,14 +6,14 @@ import { ComingSoonBadge } from "@/components/booking/coming-soon-badge";
 import { SportIcon } from "@/components/booking/sport-icon";
 import { sportContent } from "@/content/sports";
 import { formatMoney } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn, pluralize } from "@/lib/utils";
 import type { PublicCourt, PublicSport } from "@/server/queries/public";
 import { SectionHeading } from "./section-heading";
 
 /**
  * Every sport the academy offers, from the database: one card each with its picture, a line
  * about it and the lowest hourly price, linking to the sport's own booking page. A sport with no
- * open court yet (e.g. Table Tennis) shows a "Coming soon" badge and no count or price. Sports
+ * open court yet (e.g. a sport whose courts are all coming soon) shows a "Coming soon" badge and no count or price. Sports
  * without written copy (added later in the database) use their database description and the
  * facility photo.
  */
@@ -55,7 +55,7 @@ export function SportsOverview({ sports, courts }: { sports: PublicSport[]; cour
                       <ComingSoonBadge className="absolute top-3 left-3" />
                     ) : (
                       <span className="absolute top-3 left-3 rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-ink shadow-sm">
-                        {sport.bookableCount} {sport.bookableCount === 1 ? "court" : "courts"}
+                        {pluralize(sport.bookableCount, content?.unit ?? "court")}
                         {sport.comingSoonCount ? <span className="font-semibold text-neon-ink"> · {sport.comingSoonCount} coming soon</span> : null}
                       </span>
                     )}

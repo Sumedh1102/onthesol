@@ -25,14 +25,21 @@ test("home page: hero, sports, live courts, rate card, no errors or overflow", a
   await expect(page.locator("main")).not.toContainText(/Three sports/i);
   await expect(page.locator("#sports > div > ul > li")).toHaveCount(4);
   await expect(page.locator("#sport-pickleball")).toContainText("Paddle included. Ball needs to be purchased separately.");
-  // Table Tennis has no tables or prices yet: shown, but as coming soon.
-  await expect(page.locator("#sport-table-tennis")).toContainText("Table Tennis");
-  await expect(page.locator("#sport-table-tennis")).toContainText(/coming soon/i);
-  await expect(page.locator("#sport-table-tennis img")).toHaveCount(1);
+  // Table Tennis is open: its own card with a picture, from-price and booking link.
+  const tableTennis = page.locator("#sport-table-tennis");
+  await expect(tableTennis).toContainText("Table Tennis");
+  await expect(tableTennis).not.toContainText(/coming soon/i);
+  await expect(tableTennis).toContainText("₹400");
+  await expect(tableTennis.locator("img")).toHaveCount(1);
+  await expect(tableTennis.getByRole("link", { name: /^Book Table Tennis/ })).toBeVisible();
+
+  // The original logo, in the header and the footer.
+  await expect(page.locator("header").getByRole("img", { name: "On The Sol Sports Academy" })).toBeVisible();
+  await expect(page.locator("footer").getByRole("img", { name: "On The Sol Sports Academy" })).toBeVisible();
 
   const cards = page.locator("#courts article");
-  await expect(cards).toHaveCount(5);
-  for (const name of ["Badminton Court 1", "Badminton Court 2", "Pickleball Court 1", "Pickleball Court 2", "Basketball Court 1"]) {
+  await expect(cards).toHaveCount(6);
+  for (const name of ["Badminton Court 1", "Badminton Court 2", "Pickleball Court 1", "Pickleball Court 2", "Basketball Court 1", "Table Tennis Table 1"]) {
     await expect(page.locator("#courts").getByRole("heading", { name })).toBeVisible();
   }
   // Pickleball Court 2 is listed with a Coming Soon badge and can't be booked; Court 1 can.
@@ -41,17 +48,18 @@ test("home page: hero, sports, live courts, rate card, no errors or overflow", a
   await expect(soon.getByRole("button", { name: /Pickleball Court 2 — coming soon/ })).toBeDisabled();
   await expect(soon.getByRole("link", { name: /^Book/ })).toHaveCount(0);
   await expect(cards.filter({ has: page.getByRole("heading", { name: "Pickleball Court 1" }) }).getByRole("link", { name: "Book Pickleball Court 1" })).toBeVisible();
-  await expect(page.locator("#courts article img")).toHaveCount(5);
+  await expect(page.locator("#courts article img")).toHaveCount(6);
   for (const img of await page.locator("#courts article img").all()) expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth > 0 || !el.complete)).toBe(true);
 
   // The rate card: exact published prices, hourly and monthly.
   const table = page.locator("#pricing table");
-  await expect(table.locator("tbody tr")).toHaveCount(4);
+  await expect(table.locator("tbody tr")).toHaveCount(5);
   const rows: [RegExp, string[]][] = [
     [/Green Mat/, ["₹500", "₹900", "₹7,000", "₹19,500", "₹37,500", "₹72,000"]],
     [/Wooden Finish/, ["₹400", "₹700", "₹6,000", "₹16,500", "₹31,500", "₹60,000"]],
     [/Pickleball/, ["₹400", "₹700", "₹5,500", "₹15,000", "₹27,500", "₹50,000"]],
     [/Basketball/, ["₹700", "₹1,300", "₹7,000", "₹19,500", "₹37,500", "₹72,000"]],
+    [/Table Tennis/, ["₹400", "₹700", "₹4,500", "₹12,500", "₹24,000", "₹45,000"]],
   ];
   for (const [label, prices] of rows) {
     const cells = await table.locator("tbody tr", { has: page.getByRole("rowheader", { name: label }) }).locator("td").allInnerTexts();
@@ -105,13 +113,13 @@ test("sports open their own booking page; book buttons pre-select the court; hou
   // Duration options show the exact rate-card prices.
   await book.locator(`[data-date="${D2}"]`).click();
   const durations = book.getByRole("group", { name: "Duration" });
-  await expect(durations.getByRole("button", { name: /1 hour/ })).toContainText("₹400");
-  await expect(durations.getByRole("button", { name: /2 hours/ })).toContainText("₹700");
-  await expect(durations.getByRole("button", { name: /2 hours/ })).toContainText("Save ₹100");
+  await expect(durations.getByRole("button", { name: /1 hour/i })).toContainText("₹400");
+  await expect(durations.getByRole("button", { name: /2 hours/i })).toContainText("₹700");
+  await expect(durations.getByRole("button", { name: /2 hours/i })).toContainText("Save ₹100");
 
   // Evening slots — including 5–7 PM on badminton — are open at the same price.
   for (const t of ["5:00 PM", "6:00 PM"]) await expect(book.getByRole("button", { name: new RegExp(`^${t} to .*₹400, available`) })).toBeEnabled();
-  await durations.getByRole("button", { name: /2 hours/ }).click();
+  await durations.getByRole("button", { name: /2 hours/i }).click();
   await expect(book.getByRole("button", { name: /^4:00 PM to 6:00 PM, ₹700, available/ })).toBeEnabled();
   await expect(book.getByRole("button", { name: /^8:00 PM to 10:00 PM, ₹700, available/ })).toBeEnabled();
   // One list from 6 AM to midnight; the last two-hour start is 10 PM – 12 AM, 11 PM can't start two hours.
@@ -131,7 +139,7 @@ test("sports open their own booking page; book buttons pre-select the court; hou
   await expect(summary).toContainText("1:00 PM – 3:00 PM");
   await expect(summary).toContainText("₹700");
   // One hour: 11 PM – 12 AM is the last slot.
-  await durations.getByRole("button", { name: /1 hour/ }).click();
+  await durations.getByRole("button", { name: /1 hour/i }).click();
   await expect(book.getByRole("button", { name: /^11:00 PM to 12:00 AM, ₹400, available/ })).toBeEnabled();
 
   // The API agrees: every badminton court-1 slot costs ₹500 for one hour, ₹900 for two.
@@ -143,7 +151,7 @@ test("sports open their own booking page; book buttons pre-select the court; hou
   }
 });
 
-test("coming soon: Pickleball Court 2 and Table Tennis can't be booked, on the page or through the API", async ({ page, request }) => {
+test("coming soon: Pickleball Court 2 can't be booked, on the page or through the API", async ({ page, request }) => {
   await page.goto("/book/pickleball");
   const book = page.locator("#book");
   const court2 = book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Pickleball Court 2, coming soon/ });
@@ -156,11 +164,57 @@ test("coming soon: Pickleball Court 2 and Table Tennis can't be booked, on the p
   const monthly = await (await request.get("/api/availability/monthly?months=1&sport=pickleball")).json();
   expect(monthly.courts.map((c: { courtSlug: string }) => c.courtSlug)).not.toContain("pickleball-court-2");
 
-  await page.goto("/book/table-tennis");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Book Table Tennis/);
-  await expect(page.locator("main")).toContainText(/coming soon/i);
-  await expect(page.locator("#book").getByRole("list", { name: "Time slots" })).toHaveCount(0);
   expect((await request.get("/book/squash")).status()).toBe(404);
+});
+
+test("books a one-hour table tennis slot end to end", async ({ page, request, consoleErrors }) => {
+  await page.goto("/");
+  await page.locator("#sport-table-tennis").getByRole("link", { name: /^Book Table Tennis/ }).click();
+  await expect(page).toHaveURL(/\/book\/table-tennis(\?court=table-tennis-table-1)?$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Book Table Tennis/);
+  const book = page.locator("#book");
+  await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Table Tennis Table 1/ })).toHaveAttribute("aria-pressed", "true");
+
+  // The duration cards: exact package prices from the table tennis price list.
+  await book.locator(`[data-date="${D2}"]`).click();
+  const durations = book.getByRole("group", { name: "Duration" });
+  await expect(durations.getByRole("button", { name: /1 hour/i })).toContainText("60 minutes");
+  await expect(durations.getByRole("button", { name: /1 hour/i })).toContainText("₹400");
+  await expect(durations.getByRole("button", { name: /2 hours/i })).toContainText("120 minutes");
+  await expect(durations.getByRole("button", { name: /2 hours/i })).toContainText("₹700");
+  await expect(durations.getByRole("button", { name: /2 hours/i })).toContainText("Save ₹100");
+  // Selecting one card deselects the other and reprices the slots.
+  await durations.getByRole("button", { name: /2 hours/i }).click();
+  await expect(durations.getByRole("button", { name: /2 hours/i })).toHaveAttribute("aria-pressed", "true");
+  await expect(durations.getByRole("button", { name: /1 hour/i })).toHaveAttribute("aria-pressed", "false");
+  await expect(book.getByRole("button", { name: /^6:00 PM to 8:00 PM, ₹700, available/ })).toBeEnabled();
+
+  const monthly = await (await request.get("/api/availability/monthly?months=1&sport=table-tennis")).json();
+  expect(monthly.courts.map((c: { courtSlug: string; price: number }) => [c.courtSlug, c.price])).toEqual([["table-tennis-table-1", 450_000]]);
+
+  await chooseSlot(page, { sport: "Table Tennis", court: "Table Tennis Table 1", date: D2, duration: "1 hour", start: "6:00 PM" });
+  await expect(durations.getByRole("button", { name: /1 hour/i })).toHaveAttribute("aria-pressed", "true");
+  const summary = page.getByRole("complementary", { name: "Booking summary" });
+  await expect(summary).toContainText("Table Tennis Table 1");
+  await expect(summary).toContainText("6:00 PM – 7:00 PM");
+  await expect(summary).toContainText("₹400");
+  await summary.getByRole("button", { name: "Continue" }).click();
+
+  await fillDetails(page);
+  const review = page.getByRole("dialog", { name: "Review booking" });
+  for (const text of ["Table Tennis", "Table Tennis Table 1", "6:00 PM", "7:00 PM", "1 hour", "₹400"]) await expect(review).toContainText(text);
+  await page.getByRole("button", { name: /Pay ₹400 securely/ }).click();
+  const checkout = page.getByRole("dialog", { name: /Razorpay Checkout/ });
+  await expect(checkout.locator("[data-amount]")).toHaveText("40000");
+  await checkout.getByRole("button", { name: "Pay" }).click();
+
+  await expect(page).toHaveURL(/\/booking\/SP-[A-Z0-9]{6}\?t=/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Booking confirmed");
+  await expect(page.locator("main")).toContainText("Table Tennis Table 1");
+
+  const after = await (await request.get(`/api/availability?date=${D2}&duration=60&sport=table-tennis`)).json();
+  expect(after.courts[0].slots.find((s: { startMinute: number }) => s.startMinute === 18 * 60).state).not.toBe("AVAILABLE");
+  expect(consoleErrors).toEqual([]);
 });
 
 test("books a two-hour pickleball slot end to end and locks it", async ({ page, consoleErrors }) => {

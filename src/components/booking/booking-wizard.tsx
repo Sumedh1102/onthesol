@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, CalendarClock, Clock, Info, Lock, RefreshCw, Sparkles } from "lucide-react";
+import { ArrowRight, CalendarClock, Clock, Clock1, Clock2, Info, Lock, RefreshCw, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/ui/field";
 import { Button, Spinner } from "@/components/ui/button";
@@ -56,6 +56,50 @@ function Radio({ active }: { active: boolean }) {
   );
 }
 
+const DURATION_CARD: Record<Duration, { title: string; minutes: string; Icon: typeof Clock1 }> = {
+  60: { title: "1 Hour", minutes: "60 minutes", Icon: Clock1 },
+  120: { title: "2 Hours", minutes: "120 minutes", Icon: Clock2 },
+};
+
+/**
+ * A one- or two-hour option as a selection card: the whole card is the button. The price is the
+ * court's exact package price (`priceForDuration`), and the two-hour card shows the saving over
+ * two single hours (`twoHourSaving`) when there is one.
+ */
+function DurationCard({ duration, price, saving, active, onSelect }: { duration: Duration; price: number; saving: number; active: boolean; onSelect: () => void }) {
+  const { title, minutes, Icon } = DURATION_CARD[duration];
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onSelect}
+      className={cn(
+        option(active),
+        "relative flex h-full min-w-0 flex-col items-start rounded-2xl border-2 p-4 sm:p-5",
+        active ? "shadow-[0_10px_24px_-14px_var(--color-sun)]" : "enabled:hover:border-sun/50",
+      )}
+    >
+      <span className="flex w-full items-start justify-between gap-2">
+        <span
+          aria-hidden
+          className={cn("grid size-10 place-items-center rounded-xl transition-colors duration-200 sm:size-11", active ? "bg-sun text-white" : "bg-paper text-neon-ink")}
+        >
+          <Icon className="size-5 sm:size-6" strokeWidth={1.9} />
+        </span>
+        <Radio active={active} />
+      </span>
+      <span className="display mt-3 text-[1.35rem] leading-tight sm:text-2xl">{title}</span>
+      <span className="mt-0.5 text-xs font-medium text-muted sm:text-sm">{minutes}</span>
+      <span className="tabular mt-auto pt-4 text-2xl font-extrabold tracking-tight sm:text-[1.75rem]">{formatMoney(price)}</span>
+      {saving > 0 ? (
+        <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-sun px-2.5 py-0.5 text-[0.68rem] font-bold whitespace-nowrap text-white shadow-sm">
+          Save {formatMoney(saving)}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 /** Free slots on a court, with a status dot. */
 function Availability({ court, count, loading, where }: { court: PublicCourt; count: number | undefined; loading: boolean; where: string }) {
   const [dot, text] =
@@ -74,7 +118,7 @@ function Availability({ court, count, loading, where }: { court: PublicCourt; co
   );
 }
 
-/** A sport that can't be booked yet (no court open, e.g. Table Tennis). */
+/** A sport that can't be booked yet (no court open). */
 export function SportComingSoon({ name }: { name: string }) {
   return (
     <div className="flex flex-col items-start gap-4 rounded-[var(--radius-card)] border border-dashed border-line-strong bg-paper p-5 sm:flex-row sm:items-center sm:p-6">
@@ -458,30 +502,20 @@ export function BookingWizard({
                     <p className="eyebrow mb-2 flex items-center gap-1.5 text-[0.68rem] text-subtle">
                       <Clock aria-hidden className="size-3.5" /> Hourly
                     </p>
-                    <div role="group" aria-label="Duration" className="grid grid-cols-2 gap-2 sm:inline-grid sm:grid-cols-2 sm:gap-3">
-                      {DURATIONS.map((d) => {
-                        const p: Plan = { kind: "hourly", duration: d };
-                        const active = samePlan(plan, p);
-                        const saving = d === 120 ? twoHourSaving(court) : 0;
-                        return (
-                          <button
-                            key={d}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => {
-                              setPlan(p);
-                              resetSlot();
-                            }}
-                            className={cn(option(active), "flex min-w-[9rem] flex-col items-start px-4 py-3 sm:min-w-[11rem]")}
-                          >
-                            <span className="text-sm font-semibold">{formatDuration(d)}</span>
-                            <span className="mt-0.5 flex flex-wrap items-center gap-2">
-                              <span className="tabular text-lg font-extrabold">{formatMoney(priceForDuration(court, d))}</span>
-                              {saving > 0 ? <span className="rounded-full bg-sun px-1.5 py-px text-[0.64rem] font-bold text-white">Save {formatMoney(saving)}</span> : null}
-                            </span>
-                          </button>
-                        );
-                      })}
+                    <div role="group" aria-label="Duration" className="grid max-w-xl grid-cols-2 gap-3 pt-1.5 sm:gap-4">
+                      {DURATIONS.map((d) => (
+                        <DurationCard
+                          key={d}
+                          duration={d}
+                          price={priceForDuration(court, d)}
+                          saving={d === 120 ? twoHourSaving(court) : 0}
+                          active={samePlan(plan, { kind: "hourly", duration: d })}
+                          onSelect={() => {
+                            setPlan({ kind: "hourly", duration: d });
+                            resetSlot();
+                          }}
+                        />
+                      ))}
                     </div>
                   </div>
                   <div>

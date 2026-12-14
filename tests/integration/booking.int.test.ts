@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/server/db";
-import { bookings, courts, payments, settings } from "@/server/db/schema";
+import { bookings, courts, payments, settings, sports } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
 import { addDays, todayInTz } from "@/lib/time";
 import { createBookingHold, expireStaleHolds, getAvailability, releaseHold } from "@/server/services/bookings";
@@ -10,7 +10,7 @@ import { checkoutSignature } from "@/server/payments/razorpay";
 import { reconcilePayments, recordCapture, recordFailure, startCheckout, verifyCheckout } from "@/server/payments/service";
 import { fakePay } from "../fake-razorpay";
 import { CATALOGUE_SETTING, upgradeCatalogue } from "../../scripts/lib/setup";
-import { COURTS } from "../../scripts/lib/catalogue";
+import { CATALOGUE_REVISION, COURTS, SPORTS } from "../../scripts/lib/catalogue";
 
 const H = 60;
 const FAKE = process.env.FAKE_RAZORPAY_URL!;
@@ -69,6 +69,7 @@ const RATES: Record<string, [number, number]> = {
   "pickleball-court-1": [40_000, 70_000],
   "pickleball-court-2": [40_000, 70_000],
   "basketball-court-1": [70_000, 130_000],
+  "table-tennis-table-1": [40_000, 70_000],
 };
 /** Pickleball Court 2 is "coming soon": its prices are stored, but it can't be booked yet. */
 const BOOKABLE_RATES = Object.entries(RATES).filter(([slug]) => slug !== "pickleball-court-2");
@@ -82,12 +83,20 @@ async function resetBookingHours() {
 }
 
 describe("catalogue", () => {
-  it("has exactly 2 badminton, 2 pickleball and 1 basketball court; Pickleball Court 2 is coming soon", async () => {
+  it("has exactly 2 badminton, 2 pickleball, 1 basketball court and 1 table tennis table; Pickleball Court 2 is coming soon", async () => {
     const rows = await db.select({ slug: courts.slug, status: courts.status }).from(courts);
-    expect(rows.map((r) => r.slug).sort()).toEqual(["badminton-court-1", "badminton-court-2", "basketball-court-1", "pickleball-court-1", "pickleball-court-2"]);
+    expect(rows.map((r) => r.slug).sort()).toEqual([
+      "badminton-court-1",
+      "badminton-court-2",
+      "basketball-court-1",
+      "pickleball-court-1",
+      "pickleball-court-2",
+      "table-tennis-table-1",
+    ]);
     expect(rows.find((r) => r.slug === "pickleball-court-2")!.status).toBe("COMING_SOON");
+    expect(rows.find((r) => r.slug === "table-tennis-table-1")!.status).toBe("ACTIVE");
     const a = await getAvailability({ date: DAY, duration: 60 });
-    expect(a.courts.map((c) => c.courtSlug)).toEqual(["badminton-court-1", "badminton-court-2", "pickleball-court-1", "basketball-court-1"]);
+    expect(a.courts.map((c) => c.courtSlug)).toEqual(["badminton-court-1", "badminton-court-2", "pickleball-court-1", "basketball-court-1", "table-tennis-table-1"]);
   });
 
   it("stores the rate card: exact 1 h / 2 h prices, monthly plans and badminton surfaces", async () => {
@@ -103,6 +112,7 @@ describe("catalogue", () => {
       expect(bySlug(slug)).toMatchObject({ monthlyPrice1m: 550_000, monthlyPrice3m: 1_500_000, monthlyPrice6m: 2_750_000, monthlyPrice12m: 5_000_000 });
     }
     expect(bySlug("basketball-court-1")).toMatchObject({ monthlyPrice1m: 700_000, monthlyPrice3m: 1_950_000, monthlyPrice6m: 3_750_000, monthlyPrice12m: 7_200_000 });
+    expect(bySlug("table-tennis-table-1")).toMatchObject({ monthlyPrice1m: 450_000, monthlyPrice3m: 1_250_000, monthlyPrice6m: 2_400_000, monthlyPrice12m: 4_500_000 });
   });
 
   it("applies a new catalogue revision once to an existing database, by slug, and keeps later admin edits", async () => {
@@ -112,7 +122,7 @@ describe("catalogue", () => {
       // A database set up before the rate card: old demo prices, no monthly plans, revision 1.
       await db.update(courts).set({ price1h: 60_000, price2h: 120_000, monthlyPrice1m: null, monthlyPrice3m: null, monthlyPrice6m: null, monthlyPrice12m: null }).where(eq(courts.slug, slug));
       await db.update(settings).set({ value: { revision: 1 } }).where(eq(settings.key, CATALOGUE_SETTING));
-      expect(await upgradeCatalogue(db)).toMatch(/catalogue revision 2/);
+      expect(await upgradeCatalogue(db)).toMatch(new RegExp(`catalogue revision ${CATALOGUE_REVISION}`));
       let [c] = await db.select().from(courts).where(eq(courts.slug, slug));
       expect([c!.price1h, c!.price2h, c!.monthlyPrice1m, c!.monthlyPrice12m]).toEqual([40_000, 70_000, 550_000, 5_000_000]);
 
@@ -124,6 +134,34 @@ describe("catalogue", () => {
     } finally {
       const original = COURTS.find((x) => x.slug === slug)!;
       await db.update(courts).set({ price1h: original.price1h, price2h: original.price2h }).where(eq(courts.slug, slug));
+      if (before) await db.update(settings).set({ value: before.value }).where(eq(settings.key, CATALOGUE_SETTING));
+    }
+  });
+
+  it("revision 3 (Table Tennis) updates only the Table Tennis entries of a revision-2 database", async () => {
+    const [before] = await db.select({ value: settings.value }).from(settings).where(eq(settings.key, CATALOGUE_SETTING));
+    const [sportBefore] = await db.select().from(sports).where(eq(sports.slug, "table-tennis"));
+    try {
+      // A database on the rate card (revision 2): Table Tennis still "coming soon", and an
+      // admin has changed a badminton price and the table's price since.
+      await db.update(sports).set({ tagline: "Coming soon." }).where(eq(sports.slug, "table-tennis"));
+      await db.update(courts).set({ price1h: 55_000 }).where(eq(courts.slug, "badminton-court-1"));
+      await db.update(courts).set({ price1h: 1 }).where(eq(courts.slug, "table-tennis-table-1"));
+      await db.update(settings).set({ value: { revision: 2 } }).where(eq(settings.key, CATALOGUE_SETTING));
+
+      expect(await upgradeCatalogue(db)).toMatch(/catalogue revision 3 \(rate-card prices for 1 court\)/);
+      const [sport] = await db.select().from(sports).where(eq(sports.slug, "table-tennis"));
+      expect(sport!.tagline).toBe(SPORTS.find((s) => s.slug === "table-tennis")!.tagline);
+      const [badminton] = await db.select().from(courts).where(eq(courts.slug, "badminton-court-1"));
+      expect(badminton!.price1h).toBe(55_000);
+      const [table] = await db.select().from(courts).where(eq(courts.slug, "table-tennis-table-1"));
+      expect([table!.price1h, table!.price2h]).toEqual(RATES["table-tennis-table-1"]);
+    } finally {
+      const c1 = COURTS.find((x) => x.slug === "badminton-court-1")!;
+      const tt = COURTS.find((x) => x.slug === "table-tennis-table-1")!;
+      await db.update(courts).set({ price1h: c1.price1h }).where(eq(courts.slug, "badminton-court-1"));
+      await db.update(courts).set({ price1h: tt.price1h }).where(eq(courts.slug, "table-tennis-table-1"));
+      if (sportBefore) await db.update(sports).set({ tagline: sportBefore.tagline }).where(eq(sports.slug, "table-tennis"));
       if (before) await db.update(settings).set({ value: before.value }).where(eq(settings.key, CATALOGUE_SETTING));
     }
   });
