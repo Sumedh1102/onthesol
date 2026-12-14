@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Slot } from "./engine";
 import { parsePlan, planParam } from "./plan";
-import { canStartAt, coveredHours, longestFreeRun, slotRows } from "./slots";
+import { canStartAt, coveredHours, longestFreeRun, pickHour, slotRows } from "./slots";
 
 const H = 60;
 const CLOSE = 24 * H;
@@ -100,5 +100,33 @@ describe("parsePlan", () => {
     expect(parsePlan("2")).toBeNull();
     expect(planParam({ kind: "hourly", duration: 60 })).toBeNull();
     expect(planParam({ kind: "monthly", months: 12 })).toBe("12");
+  });
+});
+
+describe("pickHour — choosing hours by clicking them", () => {
+  const rows = slotRows(day({ [12 * H]: "BOOKED" }), 60, CLOSE);
+  const MAX = 18;
+
+  it("selects, extends and shortens one unbroken run of free hours", () => {
+    let sel = pickHour(rows, null, 9 * H, MAX);
+    expect(sel).toEqual({ start: 9 * H, slots: 1 });
+    sel = pickHour(rows, sel, 10 * H, MAX);
+    expect(sel).toEqual({ start: 9 * H, slots: 2 });
+    sel = pickHour(rows, sel, 7 * H, MAX); // fills 8 AM in between
+    expect(sel).toEqual({ start: 7 * H, slots: 4 });
+    sel = pickHour(rows, sel, 7 * H, MAX); // first hour removed
+    expect(sel).toEqual({ start: 8 * H, slots: 3 });
+    sel = pickHour(rows, sel, 10 * H, MAX); // last hour removed
+    expect(sel).toEqual({ start: 8 * H, slots: 2 });
+    sel = pickHour(rows, { start: 6 * H, slots: 5 }, 8 * H, MAX); // middle: ends there
+    expect(sel).toEqual({ start: 6 * H, slots: 3 });
+    expect(pickHour(rows, { start: 9 * H, slots: 1 }, 9 * H, MAX)).toBeNull();
+  });
+
+  it("never spans a taken hour or exceeds the maximum; taken hours do nothing", () => {
+    expect(pickHour(rows, { start: 10 * H, slots: 1 }, 14 * H, MAX)).toEqual({ start: 14 * H, slots: 1 }); // noon is booked
+    expect(pickHour(rows, { start: 10 * H, slots: 1 }, 12 * H, MAX)).toEqual({ start: 10 * H, slots: 1 });
+    expect(pickHour(rows, null, 12 * H, MAX)).toBeNull();
+    expect(pickHour(rows, { start: 13 * H, slots: 1 }, 15 * H, 2)).toEqual({ start: 15 * H, slots: 1 });
   });
 });

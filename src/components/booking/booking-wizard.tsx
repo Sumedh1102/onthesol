@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, CalendarClock, Clock, Info, Lock, RefreshCw, Sparkles } from "lucide-react";
+import { ArrowRight, CalendarClock, Clock, Info, Lock, RefreshCw, Sparkles, Tag } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/ui/field";
 import { Button, Spinner } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { priceForDuration } from "@/lib/booking/engine";
 import { MONTHLY_OPENS_DAYS_BEFORE, MONTHLY_PLANS, monthlyPlanPrice, planLabel } from "@/lib/booking/monthly";
 import { HOURLY_PLAN as HOURLY, planParam, samePlan, type Plan } from "@/lib/booking/plan";
 import { describeHours, maxSlotsFor, slotLabel, slotsOf, type BookingHours, type Duration } from "@/lib/booking/rules";
-import { canStartAt, longestFreeRun, slotRows } from "@/lib/booking/slots";
+import { canStartAt, slotRows, type HourRange } from "@/lib/booking/slots";
 import { formatPercent, quotePrice, type PriceQuote } from "@/lib/offers";
 import { formatDate, formatDuration, formatMinutes, formatMoney, formatMonth, formatPeriod, formatTimeRange } from "@/lib/format";
 import { addDays, diffDays } from "@/lib/time";
@@ -22,8 +22,7 @@ import { ComingSoonBadge } from "./coming-soon-badge";
 import { DateSelector } from "./date-selector";
 import { useBookingSelection } from "./selection-context";
 import { SportIcon } from "./sport-icon";
-import { SlotQuantitySelector } from "./slot-quantity";
-import { SlotLegend, TimeSlotList } from "./time-slot-grid";
+import { SlotLegend, TimeSlotGrid } from "./time-slot-grid";
 
 function StepBlock({ n, title, hint, children }: { n: number; title: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -73,6 +72,53 @@ function Availability({ court, count, loading, where }: { court: PublicCourt; co
       <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", dot)} />
       {text}
     </span>
+  );
+}
+
+/** Under the hourly slot grid: what's selected and what it costs (the server recomputes the price). */
+function SelectionSummary({ picked, quote }: { picked: HourRange | null; quote: PriceQuote | null }) {
+  if (!picked) {
+    return <p className="mt-4 rounded-xl border border-dashed border-line-strong px-4 py-3 text-sm text-muted">No slots selected yet. Tap a free slot to start.</p>;
+  }
+  const minutes = picked.slots * 60;
+  return (
+    <div data-testid="slot-selection" className="mt-4 rounded-xl border-2 border-sun bg-white p-4">
+      <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+        <div className="col-span-2 sm:col-span-1">
+          <dt className="text-xs text-subtle">Selected time</dt>
+          <dd className="tabular mt-0.5 font-bold" data-testid="slot-time">
+            {formatMinutes(picked.start)} – {formatMinutes(picked.start + minutes)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-subtle">Slots</dt>
+          <dd className="mt-0.5 font-bold" data-testid="slot-duration">
+            {slotLabel(picked.slots)} · {formatDuration(minutes)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-subtle">Total amount</dt>
+          <dd className="mt-0.5" data-testid="slot-total">
+            {quote ? (
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span className="tabular text-lg font-extrabold text-ink">{formatMoney(quote.total)}</span>
+                {quote.offer ? <s className="tabular text-xs text-subtle">{formatMoney(quote.subtotal)}</s> : null}
+              </span>
+            ) : (
+              <span className="text-subtle">—</span>
+            )}
+          </dd>
+        </div>
+      </dl>
+      {quote?.offer ? (
+        <p className="mt-3 flex items-center gap-2 rounded-lg bg-sun-soft px-3 py-2 text-sm font-semibold text-ink">
+          <Tag aria-hidden className="size-4 shrink-0 text-neon-ink" />
+          <span>
+            {quote.offer.name} ({formatPercent(quote.offer.discountBps)} OFF) applied: you save {formatMoney(quote.discount)}
+          </span>
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -241,11 +287,12 @@ export function BookingWizard({
   const courtAvail = isMonthly ? freshMonthly?.courts.find((c) => c.courtId === courtId) : freshHourly?.courts.find((c) => c.courtId === courtId);
   const slots = useMemo(() => courtAvail?.slots ?? [], [courtAvail]);
   const rows = useMemo(() => slotRows(slots, duration, hours.closeMinute), [slots, duration, hours.closeMinute]);
+  const hourRows = useMemo(() => slotRows(slots, 60, hours.closeMinute), [slots, hours.closeMinute]);
   const startOk = canStartAt(rows, start);
   const monthlyPrice = court && months ? monthlyPlanPrice(court.monthly, months) : null;
-  // Hourly: the most consecutive slots bookable on this court and date (the stepper's maximum).
   const hourlyAvail = !isMonthly ? (courtAvail as HourlyAvailability["courts"][number] | undefined) : undefined;
-  const maxSlots = hourlyAvail ? Math.min(longestFreeRun(hourlyAvail.slots, hours.closeMinute), maxSlotsFor(hours)) : null;
+  // The hours the customer has clicked: one unbroken run (a monthly plan's daily slot is one hour).
+  const picked: HourRange | null = start !== null && startOk ? { start, slots: isMonthly ? 1 : slotCount } : null;
   // The price shown: the court's package price for the slots less the best offer on that date
   // (hourly), or the server's plan price (monthly). The server computes the amount actually
   // charged either way, with the same functions.
@@ -259,29 +306,20 @@ export function BookingWizard({
     : null;
   const price = quote?.total ?? null;
 
-  // If a refresh shows the selected time was taken, drop it and say so.
-  const lastCount = useRef(slotCount);
+  // If a refresh shows part of the selected time was taken, drop it and say so.
   useEffect(() => {
     if (start === null || !courtAvail) return;
     if (!canStartAt(rows, start)) {
       setStart(null);
-      // A changed slot count simply needs a new start time; anything else means it was taken.
-      if (!checkoutOpen && lastCount.current === slotCount) setNotice("The time you picked was just taken or closed. Please choose another.");
+      if (!checkoutOpen) setNotice("Part of the time you picked was just taken or closed. Please choose again.");
     }
-    lastCount.current = slotCount;
-  }, [courtAvail, rows, start, checkoutOpen, slotCount]);
+  }, [courtAvail, rows, start, checkoutOpen]);
 
-  // Never ask for more consecutive slots than are free on the chosen court and date.
-  useEffect(() => {
-    if (isMonthly || maxSlots === null || maxSlots === 0 || slotCount <= maxSlots) return;
-    setPlan({ kind: "hourly", duration: maxSlots * 60 });
-    setNotice(`Only ${maxSlots} consecutive ${maxSlots === 1 ? "hour is" : "hours are"} free on this court and date, so your booking was shortened to ${slotLabel(maxSlots)}.`);
-  }, [isMonthly, maxSlots, slotCount]);
-
-  const changeSlots = (n: number) => {
-    const next = Math.max(1, Math.min(n, maxSlots ?? n));
-    setPlan({ kind: "hourly", duration: next * 60 });
+  /** A click on a slot box: the new selection of hours (or none). */
+  const pickSlots = (next: HourRange | null) => {
     setNotice(null);
+    setStart(next?.start ?? null);
+    if (!isMonthly) setPlan(next ? { kind: "hourly", duration: next.slots * 60 } : HOURLY);
   };
 
   const chooseSport = (slug: string) => {
@@ -291,8 +329,8 @@ export function BookingWizard({
   };
 
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
-  const startableCount = rows.filter((r) => r.startable).length;
-  const noneLeftToday = !isMonthly && date === today && rows.length > 0 && startableCount === 0 && rows.some((r) => r.state === "PAST");
+  const startableCount = hourRows.filter((r) => r.startable).length;
+  const noneLeftToday = !isMonthly && date === today && hourRows.length > 0 && startableCount === 0 && hourRows.some((r) => r.state === "PAST");
 
   const selection: CheckoutSelection | null =
     court && startOk && start !== null && price !== null && (!isMonthly || (period && period.isOpen))
@@ -333,8 +371,8 @@ export function BookingWizard({
           ["Date", formatDate(date, "long")],
           ["Start time", selection ? formatMinutes(selection.startMinute) : null],
           ["Time", selection ? `${formatMinutes(selection.startMinute)} – ${formatMinutes(selection.startMinute + duration)}` : null],
-          ["Slots", slotLabel(slotCount)],
-          ["Duration", formatDuration(duration)],
+          ["Slots", selection ? slotLabel(slotCount) : null],
+          ["Duration", selection ? formatDuration(duration) : null],
         ]) as [string, string | null][]),
   ];
   const priceRows: [string, string][] = quote
@@ -497,26 +535,34 @@ export function BookingWizard({
 
               <StepBlock
                 n={N.duration}
-                title="Select number of slots"
-                hint="Each slot is one hour. Your slots are booked back to back, so 3 slots from 9:00 AM reserve 9:00 AM – 12:00 PM. The price is for the whole booking."
+                title="Choose how to book"
+                hint="Book by the hour and pick exactly the slots you want, or take the same hour every Monday to Saturday on a monthly plan."
               >
                 <div className="space-y-5">
                   <div>
                     <p className="eyebrow mb-2 flex items-center gap-1.5 text-[0.68rem] text-subtle">
                       <Clock aria-hidden className="size-3.5" /> Hourly
                     </p>
-                    <SlotQuantitySelector
-                      slots={slotCount}
-                      max={maxSlots}
-                      quote={!isMonthly ? quote : null}
-                      active={!isMonthly}
-                      loading={loading}
-                      onChange={changeSlots}
-                      onActivate={() => {
-                        setPlan(HOURLY);
-                        resetSlot();
+                    <button
+                      type="button"
+                      aria-pressed={!isMonthly}
+                      onClick={() => {
+                        if (isMonthly) {
+                          setPlan(HOURLY);
+                          resetSlot();
+                        }
                       }}
-                    />
+                      className={cn(option(!isMonthly), "flex w-full items-center justify-between gap-3 px-4 py-3.5 sm:max-w-xl")}
+                    >
+                      <span className="min-w-0">
+                        <span className="block font-semibold">Book by the hour</span>
+                        <span className="mt-0.5 block text-sm text-muted">Choose any free hours on your date, one or many in a row.</span>
+                        <span className="tabular mt-1 block text-xs font-medium text-ink">
+                          {formatMoney(court.price1h)}/1 h · {formatMoney(court.price2h)}/2 h
+                        </span>
+                      </span>
+                      <Radio active={!isMonthly} />
+                    </button>
                   </div>
                   <div>
                     <p className="eyebrow mb-2 flex items-center gap-1.5 text-[0.68rem] text-subtle">
@@ -561,7 +607,7 @@ export function BookingWizard({
                 hint={
                   isMonthly
                     ? "Your one-hour slot is reserved every Monday to Saturday of the period. Only times free on every one of those days are offered."
-                    : `Courts can be booked from ${describeHours(hours)}, every day. ${slotCount > 1 ? `Only start times with ${slotCount} free hours in a row are offered; pick one and all ${slotCount} hours are selected for you.` : "Bookings start on the hour."}`
+                    : `Courts can be booked from ${describeHours(hours)}, every day. Each slot is one hour; select as many free slots in a row as you like. The price is for the whole booking.`
                 }
               >
                 <div ref={slotsRef} className="space-y-5">
@@ -588,9 +634,9 @@ export function BookingWizard({
                           </span>
                         </Alert>
                       ) : !courtAvail ? (
-                        <div className="space-y-1.5" aria-hidden>
-                          {Array.from({ length: 6 }, (_, i) => (
-                            <div key={i} className="h-[3.25rem] animate-pulse rounded-[var(--radius-control)] bg-paper" />
+                        <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 sm:grid-cols-4 sm:gap-2.5 xl:grid-cols-6" aria-hidden>
+                          {Array.from({ length: 12 }, (_, i) => (
+                            <div key={i} className="h-[4.75rem] animate-pulse rounded-xl bg-paper" />
                           ))}
                         </div>
                       ) : (
@@ -602,22 +648,11 @@ export function BookingWizard({
                                 ? "Today's remaining slots have passed. Try tomorrow or another date."
                                 : isMonthly
                                   ? `${court.name} has no time free on every day of this period. Try another court or plan.`
-                                  : maxSlots
-                                    ? `${court.name} has no ${slotCount} consecutive free hours on this date. Choose up to ${slotLabel(maxSlots)}, or try another date or court.`
-                                    : `${court.name} has no free slots on this date. Try another date or court.`}
+                                  : `${court.name} has no free slots on this date. Try another date or court.`}
                             </Alert>
                           ) : null}
-                          <TimeSlotList
-                            slots={slots}
-                            duration={duration}
-                            price={price ?? 0}
-                            closeMinute={hours.closeMinute}
-                            selected={startOk ? start : null}
-                            onSelect={(s) => {
-                              setStart(s);
-                              setNotice(null);
-                            }}
-                          />
+                          <TimeSlotGrid slots={slots} closeMinute={hours.closeMinute} selection={picked} max={isMonthly ? 1 : maxSlotsFor(hours)} onChange={pickSlots} />
+                          {!isMonthly ? <SelectionSummary picked={picked} quote={picked ? quote : null} /> : null}
                         </div>
                       )}
                     </>

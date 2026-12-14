@@ -1,4 +1,4 @@
-import { chooseSlot, setSlots, dayFromToday, expect, fillDetails, test, webhookSignature } from "./fixtures";
+import { chooseSlot, pickSlots, dayFromToday, expect, fillDetails, test, webhookSignature } from "./fixtures";
 import { Pool } from "pg";
 import { fakePay } from "../fake-razorpay";
 import { E2E } from "../../playwright.config";
@@ -110,57 +110,48 @@ test("sports open their own booking page; book buttons pre-select the court; hou
   await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Badminton Court 2/ })).toHaveAttribute("aria-pressed", "true");
   await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Badminton Court 2/ })).toContainText("Wooden Finish (2.5 mm)");
 
-  // The slot stepper starts at one slot (one hour) with the court's exact cumulative prices.
+  // No counter: the customer clicks the slot boxes; prices are the court's cumulative packages.
   await book.locator(`[data-date="${D2}"]`).click();
-  const qty = book.getByRole("group", { name: "Number of slots" });
-  await expect(book.getByRole("group", { name: "Duration" })).toHaveCount(0); // the old 1 h / 2 h cards are gone
-  await expect(qty.getByTestId("slot-count")).toHaveText("1");
-  await expect(qty.getByTestId("slot-duration")).toHaveText("1 hour");
-  await expect(qty.getByTestId("slot-total")).toHaveText("₹400");
-  await expect(qty.getByRole("button", { name: "Remove one slot" })).toBeDisabled();
-  await expect(qty).toContainText("Up to 18 consecutive hours are free");
-
-  // Evening slots — including 5–7 PM on badminton — are open at the same price.
-  for (const t of ["5:00 PM", "6:00 PM"]) await expect(book.getByRole("button", { name: new RegExp(`^${t} to .*₹400, available`) })).toBeEnabled();
-  await qty.getByRole("button", { name: "Add one slot" }).click();
-  await expect(qty.getByTestId("slot-count")).toHaveText("2");
-  await expect(qty.getByTestId("slot-duration")).toHaveText("2 hours");
-  await expect(qty.getByTestId("slot-total")).toHaveText("₹700"); // the 2-slot package, not ₹400 + ₹700
-  await expect(book.getByRole("button", { name: /^4:00 PM to 6:00 PM, ₹700, available/ })).toBeEnabled();
-  await expect(book.getByRole("button", { name: /^8:00 PM to 10:00 PM, ₹700, available/ })).toBeEnabled();
-  // One list from 6 AM to midnight; the last two-hour start is 10 PM – 12 AM, 11 PM can't start two hours.
-  const rows = book.getByRole("list", { name: "Time slots" }).getByRole("button");
-  await expect(rows).toHaveCount(18);
-  await expect(rows.first()).toHaveAccessibleName(/^6:00 AM to 8:00 AM, ₹700, available/);
-  await expect(book.getByRole("button", { name: /^10:00 PM to 12:00 AM, ₹700, available/ })).toBeEnabled();
-  await expect(book.getByRole("button", { name: /^11:00 PM to 12:00 AM, 2 hours would run past closing/ })).toBeDisabled();
+  await expect(book.getByRole("group", { name: "Number of slots" })).toHaveCount(0);
+  const grid = book.getByRole("list", { name: "Time slots" });
+  const boxes = grid.getByRole("button");
+  await expect(boxes).toHaveCount(18); // 6 AM – midnight, one box per hour
+  await expect(boxes.first()).toHaveAccessibleName("6:00 AM to 7:00 AM, available");
+  await expect(boxes.last()).toHaveAccessibleName("11:00 PM to 12:00 AM, available");
   await expect(book).not.toContainText(/Morning|Afternoon|Evening/);
+  await expect(book).toContainText("No slots selected yet");
 
-  // Picking 1:00 PM for two hours selects 1–2 PM and 2–3 PM together.
-  await book.getByRole("button", { name: /^1:00 PM to 3:00 PM/ }).click();
-  await expect(book.getByRole("button", { name: /^1:00 PM to 3:00 PM/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(book.getByRole("button", { name: /^2:00 PM to .*included in your selection/ })).toBeVisible();
-  await expect(book).toContainText("1:00 PM – 3:00 PM · 2 hours");
+  const picked = book.getByTestId("slot-selection");
+  const box = (t: string) => grid.getByRole("button", { name: new RegExp(`^${t} to`) });
+  await box("1:00 PM").click();
+  await expect(box("1:00 PM")).toHaveAttribute("aria-pressed", "true");
+  await expect(picked.getByTestId("slot-time")).toHaveText("1:00 PM – 2:00 PM");
+  await expect(picked.getByTestId("slot-duration")).toHaveText("1 slot · 1 hour");
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹400");
+  // Adding 2 PM: the 2-slot package, not ₹400 + ₹400.
+  await box("2:00 PM").click();
+  await expect(picked.getByTestId("slot-time")).toHaveText("1:00 PM – 3:00 PM");
+  await expect(picked.getByTestId("slot-duration")).toHaveText("2 slots · 2 hours");
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹700");
   const summary = page.getByRole("complementary", { name: "Booking summary" });
   await expect(summary).toContainText("1:00 PM – 3:00 PM");
   await expect(summary).toContainText("₹700");
-  // Three slots: 3 hours, priced from the packages (₹700 + ₹400), only starts with 3 free hours in a row.
-  await qty.getByRole("button", { name: "Add one slot" }).click();
-  await expect(qty.getByTestId("slot-duration")).toHaveText("3 hours");
-  await expect(qty.getByTestId("slot-total")).toHaveText("₹1,100");
-  await expect(book.getByRole("button", { name: /^9:00 PM to 12:00 AM, ₹1,100, available/ })).toBeEnabled();
-  await expect(book.getByRole("button", { name: /^10:00 PM to 11:00 PM, 3 hours would run past closing/ })).toBeDisabled();
-  // The selection moved to a valid start (1 PM still works for 3 slots) and covers 1–4 PM.
-  await book.getByRole("button", { name: /^1:00 PM to 4:00 PM/ }).click();
-  await expect(book).toContainText("1:00 PM – 4:00 PM · 3 hours");
+  // A third hour: ₹700 + ₹400.
+  await box("3:00 PM").click();
+  await expect(picked.getByTestId("slot-time")).toHaveText("1:00 PM – 4:00 PM");
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹1,100");
   await expect(summary).toContainText("3 slots");
   await expect(summary).toContainText("₹1,100");
-
-  // One hour: 11 PM – 12 AM is the last slot.
-  await qty.getByRole("button", { name: "Remove one slot" }).click();
-  await qty.getByRole("button", { name: "Remove one slot" }).click();
-  await expect(qty.getByTestId("slot-count")).toHaveText("1");
-  await expect(book.getByRole("button", { name: /^11:00 PM to 12:00 AM, ₹400, available/ })).toBeEnabled();
+  // Clicking the first selected hour removes it; a later hour fills the hours in between.
+  await box("1:00 PM").click();
+  await expect(picked.getByTestId("slot-time")).toHaveText("2:00 PM – 4:00 PM");
+  await box("6:00 PM").click();
+  await expect(picked.getByTestId("slot-time")).toHaveText("2:00 PM – 7:00 PM");
+  for (const t of ["2:00 PM", "3:00 PM", "4:00 PM", "5:00 PM", "6:00 PM"]) await expect(box(t)).toHaveAttribute("aria-pressed", "true");
+  // The last slot of the day can be booked on its own.
+  await box("6:00 PM").click();
+  await box("11:00 PM").click();
+  await expect(picked.getByTestId("slot-time")).toHaveText("2:00 PM – 12:00 AM");
 
   // The API agrees: badminton court 1 costs ₹500 for one slot, ₹900 for two, ₹1,450 for three.
   for (const [duration, price] of [[60, 50_000], [120, 90_000], [180, 145_000]] as const) {
@@ -195,19 +186,17 @@ test("books a one-hour table tennis slot end to end", async ({ page, request, co
   const book = page.locator("#book");
   await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Table Tennis Table 1/ })).toHaveAttribute("aria-pressed", "true");
 
-  // The slot stepper: exact package prices from the table tennis price list, repricing the slots.
+  // Clicking slots: exact package prices from the table tennis price list.
   await book.locator(`[data-date="${D2}"]`).click();
-  const qty = book.getByRole("group", { name: "Number of slots" });
-  await expect(qty.getByTestId("slot-total")).toHaveText("₹400");
-  await qty.getByRole("button", { name: "Add one slot" }).click();
-  await expect(qty.getByTestId("slot-total")).toHaveText("₹700");
-  await expect(book.getByRole("button", { name: /^6:00 PM to 8:00 PM, ₹700, available/ })).toBeEnabled();
+  const picked = book.getByTestId("slot-selection");
+  await pickSlots(page, "6:00 PM", 2);
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹700");
+  await book.getByRole("button", { name: /^7:00 PM to 8:00 PM, selected/ }).click(); // back to one hour
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹400");
 
   const monthly = await (await request.get("/api/availability/monthly?months=1&sport=table-tennis")).json();
   expect(monthly.courts.map((c: { courtSlug: string; price: number }) => [c.courtSlug, c.price])).toEqual([["table-tennis-table-1", 450_000]]);
 
-  await chooseSlot(page, { sport: "Table Tennis", court: "Table Tennis Table 1", date: D2, slots: 1, start: "6:00 PM" });
-  await expect(qty.getByTestId("slot-count")).toHaveText("1");
   const summary = page.getByRole("complementary", { name: "Booking summary" });
   await expect(summary).toContainText("Table Tennis Table 1");
   await expect(summary).toContainText("6:00 PM – 7:00 PM");
@@ -266,15 +255,15 @@ test("books a two-hour pickleball slot end to end and locks it", async ({ page, 
   await page.goto("/book/pickleball");
   await book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Pickleball Court 1/ }).click();
   await book.locator(`[data-date="${D2}"]`).click();
-  await setSlots(page, 2);
-  await expect(book.getByRole("button", { name: /^6:00 PM to 7:00 PM, Next hour unavailable/ })).toBeDisabled(); // 6–8 PM would overlap
-  await expect(book.getByRole("button", { name: /^9:00 PM to 11:00 PM, ₹700, available/ })).toBeEnabled();
-  await setSlots(page, 1);
   for (const t of ["7:00 PM", "8:00 PM"]) {
     const slot = book.getByRole("button", { name: new RegExp(`^${t} to`) });
     await expect(slot).toBeDisabled();
     await expect(slot).toContainText("Booked");
   }
+  // A selection can't span the booked hours: 6 PM then 9 PM starts again from 9 PM.
+  await pickSlots(page, "6:00 PM", 1);
+  await book.getByRole("button", { name: /^9:00 PM to/ }).click();
+  await expect(book.getByTestId("slot-time")).toHaveText("9:00 PM – 10:00 PM");
   await expect(book.getByRole("button", { name: /^9:00 PM to/ })).toBeEnabled();
   expect(consoleErrors).toEqual([]);
 });
@@ -437,7 +426,7 @@ test("monthly booking: plan prices, the 3-day opening rule on the page and in th
   await expect(page).toHaveURL(/plan=12/);
   await expect(page.getByRole("complementary", { name: "Booking summary" })).toContainText("12 months");
   await plans.getByRole("button", { name: /1 Month/ }).click();
-  if (open) await expect(book.getByRole("button", { name: /^7:00 AM to 8:00 AM, ₹7,000, available/ })).toBeEnabled();
+  if (open) await expect(book.getByRole("button", { name: /^7:00 AM to 8:00 AM, available/ })).toBeEnabled();
   else await expect(book).toContainText("isn't open for booking yet");
 
   // The API applies the same rule, and never takes a price from the browser.
@@ -499,14 +488,14 @@ test("admin offer: created in the dashboard, shown before payment and charged by
   await page.goto("/book/badminton?court=badminton-court-1");
   const book = page.locator("#book");
   await book.locator(`[data-date="${dayFromToday(4)}"]`).click();
-  await setSlots(page, 3);
-  const qty = book.getByRole("group", { name: "Number of slots" });
-  await expect(qty.getByTestId("slot-total")).toHaveText("₹1,450");
-  await expect(qty).not.toContainText("Summer Special");
+  await pickSlots(page, "9:00 AM", 3);
+  const picked = book.getByTestId("slot-selection");
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹1,450");
+  await expect(picked).not.toContainText("Summer Special");
   await chooseSlot(page, { sport: "Badminton", court: "Badminton Court 1", date: D5, slots: 3, start: "9:00 AM" });
-  await expect(qty.getByTestId("slot-total")).toContainText("₹1,160");
-  await expect(qty.getByTestId("slot-total")).toContainText("₹1,450");
-  await expect(qty).toContainText("Summer Special (20% OFF) applied: you save ₹290");
+  await expect(picked.getByTestId("slot-total")).toContainText("₹1,160");
+  await expect(picked.getByTestId("slot-total")).toContainText("₹1,450");
+  await expect(picked).toContainText("Summer Special (20% OFF) applied: you save ₹290");
   const summary = page.getByRole("complementary", { name: "Booking summary" });
   for (const text of ["Badminton", "Badminton Court 1", "9:00 AM", "3 slots", "3 hours", "Base amount", "₹1,450", "Summer Special (20% OFF)", "−₹290", "Final amount", "₹1,160"]) {
     await expect(summary).toContainText(text);

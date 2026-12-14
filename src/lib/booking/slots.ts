@@ -100,3 +100,35 @@ export function longestFreeRun(hourSlots: readonly Slot[], closeMinute: number):
   }
   return best;
 }
+
+/** A run of consecutive one-hour slots: `slots` hours from `start`. */
+export type HourRange = { start: number; slots: number };
+
+/**
+ * What clicking one hour box does to the selection (the customer picks the hours themselves, no
+ * counter). `rows` are the one-hour rows of the day (`slotRows(slots, 60, close)`); `max` caps
+ * the number of slots in one booking. The selection is always one unbroken run of free hours:
+ * - nothing selected: a free hour selects just that hour;
+ * - an hour outside the selection extends it up to that hour when every hour in between is free
+ *   (and the result is within `max`); otherwise that hour starts a new selection;
+ * - the first or last selected hour is removed (deselecting the only hour clears the selection);
+ * - an hour in the middle shortens the selection to end with that hour.
+ * Hours that aren't free change nothing.
+ */
+export function pickHour(rows: readonly SlotRow[], selection: HourRange | null, hour: number, max: number): HourRange | null {
+  const free = new Set(rows.filter((r) => r.startable).map((r) => r.startMinute));
+  if (!selection) return free.has(hour) ? { start: hour, slots: 1 } : null;
+  const end = selection.start + selection.slots * 60;
+  if (hour >= selection.start && hour < end) {
+    if (selection.slots === 1) return null;
+    if (hour === selection.start) return { start: hour + 60, slots: selection.slots - 1 };
+    if (hour === end - 60) return { start: selection.start, slots: selection.slots - 1 };
+    return { start: selection.start, slots: (hour - selection.start) / 60 + 1 };
+  }
+  if (!free.has(hour)) return selection;
+  const from = Math.min(selection.start, hour);
+  const to = Math.max(end, hour + 60);
+  const slots = (to - from) / 60;
+  for (let m = from; m < to; m += 60) if (!free.has(m)) return { start: hour, slots: 1 };
+  return slots <= max ? { start: from, slots } : { start: hour, slots: 1 };
+}
