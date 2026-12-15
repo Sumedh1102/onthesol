@@ -4,7 +4,12 @@
   "private": true,
   "description": "On The Sol Sports Academy — court booking website with Razorpay payments and an admin dashboard.",
   "engines": {
-    "node": ">=20.9.0"
+    "node": "22.x"
+  },
+  "allowScripts": {
+    "esbuild@0.18.20": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true
   },
   "scripts": {
     "dev": "next dev",
