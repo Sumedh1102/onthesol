@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/site/legal-page";
-import { site } from "@/content/site";
+import { isPlaceholder, site } from "@/content/site";
 
 export const metadata: Metadata = { title: "Terms & conditions", description: `Terms for booking courts at ${site.name}.` };
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms & conditions" updated="10 November 2026">
+    <LegalPage title="Terms & conditions" updated="15 December 2026">
       <section>
         <h2>About these terms</h2>
         <p>
-          These terms apply to court bookings made on this website, operated by {site.legalName} (&ldquo;{site.name}&rdquo;). By making a booking you agree to them.
+          These terms apply to court bookings made on this website, operated by {isPlaceholder(site.legalName) ? site.name : <>{site.legalName} (&ldquo;{site.name}&rdquo;)</>}. By making a
+          booking you agree to them.
         </p>
       </section>
       <section>
@@ -28,13 +29,15 @@ export default function TermsPage() {
       <section>
         <h2>Using the facility</h2>
         <ul>
-          <li>[Add your facility rules — e.g. footwear, equipment, number of players per court, conduct.]</li>
-          <li>[Add your liability, safety and damage terms.]</li>
+          <li>Please follow the facility&apos;s rules and the instructions of our staff while on the premises.</li>
         </ul>
       </section>
       <section>
         <h2>Changes and contact</h2>
-        <p>We may update these terms; the version on this page applies to bookings made after it is published. [Add governing law and jurisdiction.]</p>
+        <p>
+          We may update these terms; the version on this page applies to bookings made after it is published. Questions about a booking:{" "}
+          <a href={`mailto:${site.contact.email}`}>{site.contact.email}</a>.
+        </p>
       </section>
     </LegalPage>
   );

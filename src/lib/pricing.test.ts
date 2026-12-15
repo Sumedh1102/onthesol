@@ -195,9 +195,10 @@ describe("multi-hour pricing labels", () => {
   });
 
   it("has no uniform rate for courts without longer packages or with uneven ones", () => {
-    expect(multiHourRate({ price2h: 70_000, longerPrices: [] })).toBeNull();
-    expect(multiHourRate({ price2h: 90_000, longerPrices: [145_000] })).toBeNull();
-    expect(multiHourRate({ price2h: 90_000, longerPrices: [135_000, 180_000] })).toBe(45_000);
+    expect(multiHourRate({ price1h: 40_000, price2h: 70_000, longerPrices: [] })).toBe(35_000);
+    expect(multiHourRate({ price1h: 40_000, price2h: 70_001 })).toBeNull();
+    expect(multiHourRate({ price1h: 50_000, price2h: 90_000, longerPrices: [145_000] })).toBeNull();
+    expect(multiHourRate({ price1h: 50_000, price2h: 90_000, longerPrices: [135_000, 180_000] })).toBe(45_000);
   });
 
   it("describes the applicable rate for the booking summary", () => {

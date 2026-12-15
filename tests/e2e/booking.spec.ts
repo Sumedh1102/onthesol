@@ -69,6 +69,9 @@ test("home page: hero, sports, live courts, rate card, no errors or overflow", a
     await expect(page.locator("#pricing")).toContainText(note);
   }
   await expect(page.locator("#coaching")).toContainText("state certified");
+  const coaching = page.locator("#coaching").getByRole("link", { name: "Enquire on WhatsApp" });
+  await expect(coaching).toHaveAttribute("href", /^https:\/\/wa\.me\/918007655554\?text=.*coaching/);
+  await expect(coaching).toHaveAttribute("target", "_blank");
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await expect(page.getByRole("link", { name: "Privacy policy" })).toBeVisible();
@@ -139,12 +142,12 @@ test("sports open their own booking page; book buttons pre-select the court; hou
   const summary = page.getByRole("complementary", { name: "Booking summary" });
   await expect(summary).toContainText("1:00 PM – 3:00 PM");
   await expect(summary).toContainText("₹700");
-  // A third hour: ₹700 + ₹400.
+  // A third hour adds half the 2-hour price: ₹700 + ₹350.
   await box("3:00 PM").click();
   await expect(picked.getByTestId("slot-time")).toHaveText("1:00 PM – 4:00 PM");
-  await expect(picked.getByTestId("slot-total")).toHaveText("₹1,100");
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹1,050");
   await expect(summary).toContainText("3 slots");
-  await expect(summary).toContainText("₹1,100");
+  await expect(summary).toContainText("₹1,050");
   // Clicking the first selected hour removes it; a later hour fills the hours in between.
   await box("1:00 PM").click();
   await expect(picked.getByTestId("slot-time")).toHaveText("2:00 PM – 4:00 PM");

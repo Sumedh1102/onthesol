@@ -82,11 +82,11 @@ describe("flexible slot bookings — cumulative prices computed by the server", 
     expect(rows.find((r) => r.code === three.code)).toMatchObject({ slotCount: 3, subtotal: 135_000, discount: 0, total: 135_000 });
   });
 
-  it("longer bookings: ₹450/hour on Badminton Court 1, the cheapest package combination elsewhere", async () => {
+  it("longer bookings: each hour after the second adds half the court's own 2-hour price", async () => {
     expect((await hold("badminton-court-1", 6 * H, 4)).total).toBe(180_000); // 4 × ₹450
     expect((await hold("badminton-court-1", 12 * H, 5)).total).toBe(225_000); // 5 × ₹450
-    expect((await hold("badminton-court-2", 6 * H, 3)).total).toBe(110_000); // ₹700 + ₹400
-    expect((await hold("basketball-court-1", 6 * H, 18)).total).toBe(9 * 130_000); // the whole day
+    expect((await hold("badminton-court-2", 6 * H, 3)).total).toBe(105_000); // ₹700 + ₹350
+    expect((await hold("basketball-court-1", 6 * H, 18)).total).toBe(18 * 65_000); // the whole day at ₹650/hour
   });
 
   it("reserves every hour of a multi-slot booking and offers only start times with enough free hours", async () => {

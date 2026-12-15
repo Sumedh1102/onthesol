@@ -45,8 +45,8 @@ function RowLabel({ row }: { row: TariffRow }) {
  * "3 hours ₹1,450" for each longer package of a row (none when the court has none).
  */
 function LongerPackages({ row, className }: { row: TariffRow; className?: string }) {
-  if (!row.longerPrices.length) return null;
   const rate = multiHourRate(row);
+  if (rate === null && !row.longerPrices.length) return null;
   if (rate !== null) {
     return (
       <span className={cn("block text-[0.72rem] font-semibold text-muted", className)}>
@@ -180,7 +180,7 @@ function PricingCards({ rows }: { rows: TariffRow[] }) {
                 </div>
               ))}
             </dl>
-            {row.longerPrices.length ? (
+            {row.longerPrices.length || multiHourRate(row) !== null ? (
               <div className="border-b border-line px-5 py-3">
                 <LongerPackages row={row} />
               </div>

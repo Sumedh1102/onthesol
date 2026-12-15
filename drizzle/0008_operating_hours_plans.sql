@@ -26,9 +26,13 @@ DROP TYPE "public"."court_status_old";
 --> statement-breakpoint
 UPDATE "courts" SET "status" = 'COMING_SOON' WHERE "slug" = 'pickleball-court-2' AND "status" = 'ACTIVE';
 --> statement-breakpoint
+-- Only the old default window (7 AM – 10 PM, or unset) moves to the new default; hours an
+-- administrator set to anything else are kept.
 UPDATE "settings"
    SET "value" = "value" || '{"openMinute": 360, "closeMinute": 1440}'::jsonb
- WHERE "key" = 'booking' AND jsonb_typeof("value") = 'object';
+ WHERE "key" = 'booking' AND jsonb_typeof("value") = 'object'
+   AND coalesce("value" -> 'openMinute', '420'::jsonb) = '420'::jsonb
+   AND coalesce("value" -> 'closeMinute', '1320'::jsonb) = '1320'::jsonb;
 --> statement-breakpoint
 -- Booking rules enforced by the database (the booking service checks the same rules first,
 -- with friendly messages; see src/lib/booking/rules.ts and src/lib/booking/monthly.ts):

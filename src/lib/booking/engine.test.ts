@@ -65,20 +65,26 @@ describe("priceForSlots — cumulative package prices for any number of slots", 
     expect(steps).toEqual([50_000, 90_000, 135_000, 90_000]);
   });
 
-  it("leaves the other courts' prices alone; lengths without a package use the cheapest combination", () => {
-    // Courts with only 1 h / 2 h packages: 3 slots = 2 + 1.
-    expect(priceForSlots(court("badminton-court-2"), 3)).toBe(110_000);
-    expect(priceForSlots(court("basketball-court-1"), 4)).toBe(260_000);
+  it("every court: each hour after the second adds half its own 2-hour price", () => {
+    // ₹500 / ₹900 → 1 h ₹500, 2 h ₹900, 3 h ₹1,350, 4 h ₹1,800, 5 h ₹2,250 (no packages configured).
+    const generic = { price1h: 50_000, price2h: 90_000 };
+    expect([1, 2, 3, 4, 5].map((n) => priceForSlots(generic, n))).toEqual([50_000, 90_000, 135_000, 180_000, 225_000]);
+    // Each court uses its own rates, not ₹450.
+    expect([1, 2, 3, 4, 5].map((n) => priceForSlots(court("badminton-court-2"), n))).toEqual([40_000, 70_000, 105_000, 140_000, 175_000]);
+    expect([3, 4, 5].map((n) => priceForSlots(court("basketball-court-1"), n))).toEqual([195_000, 260_000, 325_000]);
     expect(priceForSlots(court("table-tennis-table-1"), 2)).toBe(70_000);
-    for (const c of courts.filter((c) => c.slug !== "badminton-court-1")) expect(c.longerPrices).toEqual([]);
-    // A partial package list: 5 slots = 2 + 2 + 1 (₹2,300) beats 3 + 2 (₹2,350).
-    expect(priceForSlots({ price1h: 50_000, price2h: 90_000, longerPrices: [145_000] }, 5)).toBe(230_000);
+    for (const c of courts) for (let n = 2; n <= 24; n++) expect(priceForSlots(c, n)).toBe(Math.round(c.price2h / 2) * (n - 2) + c.price2h);
+    // An odd-paise 2-hour price rounds the extra hour to whole paise.
+    expect(priceForSlots({ price1h: 50_001, price2h: 90_001 }, 3)).toBe(90_001 + 45_001);
+    // A partial package list: 4 slots = 2 + 2 (₹1,800, cheaper than ₹1,450 + ₹450), 5 slots = that + ₹450.
+    expect(priceForSlots({ price1h: 50_000, price2h: 90_000, longerPrices: [145_000] }, 5)).toBe(225_000);
   });
 
   it("uses newly configured packages as soon as they exist (scalable tiers)", () => {
     const c = { price1h: 50_000, price2h: 90_000, longerPrices: [145_000, 180_000, 210_000] };
     expect([1, 2, 3, 4, 5].map((n) => priceForSlots(c, n))).toEqual([50_000, 90_000, 145_000, 180_000, 210_000]);
-    expect(priceForSlots(c, 6)).toBe(210_000 + 50_000);
+    // Beyond the last package: + half the 2-hour price (₹450) beats + the 1-hour price (₹500).
+    expect(priceForSlots(c, 6)).toBe(210_000 + 45_000);
     expect(priceForSlots(c, 18)).toBeGreaterThan(priceForSlots(c, 17));
   });
 

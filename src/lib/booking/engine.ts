@@ -5,8 +5,9 @@
  * Prices come from the court's rate card as cumulative package prices by number of slots:
  * `price1h` (1 slot), `price2h` (2 slots, a package price — not twice the hourly price) and
  * `longerPrices` (3, 4, … slots), all configurable in /admin/courts. A booking of N slots costs
- * the configured price for N slots; when none is configured for N, it costs the cheapest
- * combination of configured packages (e.g. 4 slots = 2 + 2 slots). Prices are the same at every
+ * the configured price for N slots; when none is configured for N, each hour beyond the
+ * configured packages adds half the court's own 2-slot price (₹500 / ₹900 → 3 h ₹1,350,
+ * 4 h ₹1,800, 5 h ₹2,250), or the cheapest combination of packages if that is lower. Prices are the same at every
  * time of day; there is no peak surcharge. Offer discounts are applied on top (src/lib/offers.ts).
  */
 import type { CourtStatusValue } from "@/lib/court-status";
@@ -91,11 +92,16 @@ export function hasConfiguredPrice(court: CourtRates, slots: number): boolean {
   return Number.isInteger(slots) && slots >= 1 && slots <= rateTiers(court).length;
 }
 
+/** What each hour after the second adds when no package is configured: half the 2-slot price. */
+export function extraHourPrice(court: CourtRates): number {
+  return Math.round(court.price2h / 2);
+}
+
 /**
  * Price (minor units) of `slots` consecutive one-hour slots on a court: the rate card's own
- * cumulative price for that many slots when it has one (1 slot ₹500, 2 slots ₹900, 3 slots
- * ₹1,450 — never added together), otherwise the cheapest way to make up the booking from the
- * configured packages. This is the only price calculation; the server charges exactly this
+ * cumulative price for that many slots when it has one (1 slot ₹500, 2 slots ₹900 — never added
+ * together), otherwise the price for one slot fewer plus `extraHourPrice` (half the court's own
+ * 2-slot price), or the cheapest combination of configured packages when that is lower. This is the only price calculation; the server charges exactly this
  * (minus an offer discount) and the UI shows the same number.
  */
 export function priceForSlots(court: CourtRates, slots: number): number {
@@ -107,7 +113,7 @@ export function priceForSlots(court: CourtRates, slots: number): number {
       best[n] = tiers[n - 1]!;
       continue;
     }
-    let min = Number.POSITIVE_INFINITY;
+    let min = best[n - 1]! + extraHourPrice(court);
     for (let k = 1; k <= tiers.length && k < n; k++) min = Math.min(min, tiers[k - 1]! + best[n - k]!);
     best[n] = min;
   }

@@ -6,7 +6,7 @@ import "./globals.css";
 const display = Montserrat({ subsets: ["latin"], variable: "--font-display-face", display: "swap", weight: ["600", "700", "800", "900"], style: ["normal", "italic"] });
 const body = Inter({ subsets: ["latin"], variable: "--font-body", display: "swap" });
 
-const title = `${site.name} — Badminton, Pickleball & Basketball Court Booking`;
+const title = `${site.name} — Sports Court Booking`;
 const shareTitle = `${site.name} — Sol to Success`;
 
 export const metadata: Metadata = {

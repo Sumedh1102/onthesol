@@ -31,6 +31,8 @@ export const site = {
     /** Both numbers are shown and dialable; the first is the primary one (structured data, enquiry links). */
     phones: ["+91 70218 35019", "+91 80076 55554"],
     phone: "+91 70218 35019",
+    /** WhatsApp number for enquiries (the "Enquire on WhatsApp" coaching button). */
+    whatsapp: "+91 80076 55554",
     email: "onthesol74@gmail.com",
     addressLines: ["Ram Wadi, behind Bharat Petrol Pump", "Patel Pada, Dahanu, Maharashtra 401602"],
     /** Google Maps search text for the "Get directions" link; leave as a placeholder to hide it. */
@@ -59,6 +61,13 @@ export function isPlaceholder(value: string | null | undefined): boolean {
 
 export function telHref(phone: string) {
   return isPlaceholder(phone) ? null : `tel:${phone.replace(/[^\d+]/g, "")}`;
+}
+
+/** wa.me link that opens a WhatsApp chat with `phone`, the message box pre-filled with `text`. */
+export function whatsappHref(phone: string, text?: string) {
+  if (isPlaceholder(phone)) return null;
+  const number = phone.replace(/\D/g, "");
+  return text ? `https://wa.me/${number}?text=${encodeURIComponent(text)}` : `https://wa.me/${number}`;
 }
 
 export function mailHref(email: string, subject?: string) {

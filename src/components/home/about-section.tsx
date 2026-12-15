@@ -3,8 +3,10 @@ import Image from "next/image";
 import facilityHall from "@/assets/images/facility-hall.webp";
 import { Wordmark } from "@/components/brand/wordmark";
 import { buttonClass } from "@/components/ui/button";
-import { site } from "@/content/site";
-import { enquiryHref } from "./rental-pricing";
+import { site, whatsappHref } from "@/content/site";
+
+/** Pre-filled WhatsApp message for the coaching enquiry. */
+const COACHING_MESSAGE = `Hi ${site.name}, I'm interested in coaching. Please share the details of the batches, timings and fees.`;
 
 /** Only what the rate card states or the booking system does — no invented amenities. */
 const HIGHLIGHTS = [
@@ -20,6 +22,7 @@ const HIGHLIGHTS = [
  * names, certificates or results are shown; none have been provided.
  */
 export function AboutSection() {
+  const coachingHref = whatsappHref(site.contact.whatsapp, COACHING_MESSAGE);
   return (
     <section id="about" aria-labelledby="about-title" className="relative scroll-mt-16 overflow-hidden bg-white">
       <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
@@ -67,9 +70,11 @@ export function AboutSection() {
               <h3 className="eyebrow text-neon">Coaching</h3>
               <p className="mt-2 leading-relaxed text-white/85">All our coaches are state certified and highly experienced in training players for state and national competitions.</p>
             </div>
-            <a href={enquiryHref("Coaching enquiry")} className={buttonClass({ variant: "light", size: "md" }, "shrink-0 self-start md:self-auto")}>
-              Enquire <ArrowRight aria-hidden className="size-4" />
-            </a>
+            {coachingHref ? (
+              <a href={coachingHref} target="_blank" rel="noopener noreferrer" className={buttonClass({ variant: "light", size: "md" }, "shrink-0 self-start md:self-auto")}>
+                Enquire on WhatsApp <ArrowRight aria-hidden className="size-4" />
+              </a>
+            ) : null}
           </div>
         </div>
       </div>

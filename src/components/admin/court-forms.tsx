@@ -200,8 +200,8 @@ export function CourtSettingsForm({ court, upcoming, sportName }: { court: Court
         <div className="mt-4 space-y-3 border-t border-line pt-4">
           <p className="text-sm font-semibold">Longer bookings (3 or more consecutive slots)</p>
           <p className="text-xs text-muted">
-            Optional package prices for the whole booking — e.g. 3 slots ₹1,450 is the total for three hours, not added to the 1- and 2-hour prices. A length without its own price is charged the
-            cheapest combination of the packages above.
+            Optional package prices for the whole booking — e.g. 3 slots ₹1,450 is the total for three hours, not added to the 1- and 2-hour prices. Without them, each hour after the second adds half
+            the 2-hour price (e.g. ₹900 for 2 hours → ₹1,350 for 3).
           </p>
           {longer.length ? (
             <div className="grid gap-3 sm:grid-cols-2">

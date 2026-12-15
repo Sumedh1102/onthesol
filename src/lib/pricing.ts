@@ -6,7 +6,8 @@
  * courts are one "Pickleball" row, as on the facility's rate card — while courts with their
  * own prices get their own row ("Badminton · Court 1 – Green Mat (5 mm)").
  */
-import { SPORT_SLUGS } from "@/lib/booking/rules";
+import { priceForSlots, type CourtRates } from "@/lib/booking/engine";
+import { MAX_SLOTS, SPORT_SLUGS } from "@/lib/booking/rules";
 import type { CourtStatusValue } from "@/lib/court-status";
 import { formatMoney } from "@/lib/format";
 
@@ -142,14 +143,16 @@ export function monthlySavings(monthly: MonthlyPrices): MonthlySavings {
 }
 
 /**
- * The per-hour rate (paise) of a court whose multi-hour packages are all the same hourly rate —
- * e.g. ₹900 for 2 hours, ₹1,350 for 3, ₹1,800 for 4, … = ₹450/hour from 2 hours — or null when
- * its packages differ (they are then listed one by one). Needs at least one longer package.
+ * The per-hour rate (paise) of a court whose bookings of 2 hours or more all cost the same
+ * hourly rate — e.g. ₹900 for 2 hours, ₹1,350 for 3, ₹1,800 for 4, … = ₹450/hour (each hour
+ * after the second adds half the 2-hour price, the default when no longer packages are set) —
+ * or null when they don't (configured packages are then listed one by one).
  */
-export function multiHourRate(court: { price2h: number; longerPrices: readonly number[] }): number | null {
-  if (!court.longerPrices.length || court.price2h % 2 !== 0) return null;
+export function multiHourRate(court: CourtRates): number | null {
+  if (court.price2h % 2 !== 0) return null;
   const rate = court.price2h / 2;
-  return court.longerPrices.every((p, i) => p === rate * (i + 3)) ? rate : null;
+  for (let n = 3; n <= MAX_SLOTS; n++) if (priceForSlots(court, n) !== rate * n) return null;
+  return rate;
 }
 
 /**
