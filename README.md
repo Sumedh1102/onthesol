@@ -1,16 +1,17 @@
 # On The Sol Sports Academy — court booking
 
 A multi-sport academy website with the academy's published rate card, live court availability,
-Razorpay checkout and a single admin dashboard. Badminton, pickleball and basketball are
-presented with equal weight; courts are booked online for one or two hours, and monthly rental
-plans (Monday–Saturday) are shown with an enquiry button.
+Razorpay checkout and an admin dashboard. Badminton, pickleball, basketball and table tennis
+(sports come from the database, so more can be added) are booked online by the hour — any number
+of consecutive one-hour slots from 6 AM to midnight — or on 1, 3, 6 or 12-month plans
+(Monday–Saturday). Admins can run percentage offers on hourly bookings.
 
 Built with **Next.js 16 (App Router) · TypeScript · Tailwind CSS v4 · PostgreSQL · Drizzle ORM ·
 Razorpay**. (The repository and package keep their original technical name, `smashpoint`.)
 
 | Home | Booking | Admin |
 | --- | --- | --- |
-| ![Home](docs/screenshots/home.jpg) | ![Booking](docs/screenshots/booking.jpg) | ![Admin court settings](docs/screenshots/admin.jpg) |
+| ![Home](docs/screenshots/home.jpg) | ![Booking](docs/screenshots/booking.jpg) | ![Admin overview](docs/screenshots/admin.jpg) |
 
 | Booking on a phone | Confirmation |
 | --- | --- |
@@ -30,11 +31,11 @@ and policy pages. No account is needed to book.
 
 **Booking flow** — sport (each sport also has its own page, `/book/<sport>`) → court (with
 surface, live availability and prices; "coming soon" courts are shown but can't be chosen) →
-date → duration: 1 or 2 hours, or a 1, 3, 6 or 12-month plan → time slot from one list,
+date → by the hour (click any run of free one-hour slot boxes) or a 1, 3, 6 or 12-month plan →
 6:00 AM – 12:00 AM; monthly plans run over the upcoming calendar month(s) with a daily 1-hour slot (Monday–Saturday, free on every playing day) →
 name, email, mobile → summary → pay with Razorpay → confirmation page with reference, calendar
 file and print view. Monthly booking for a month opens 3 days before it begins (Asia/Kolkata); a
-2-hour booking reserves both hours, so the next booking can start when it ends. Hourly and
+multi-hour booking reserves every hour, so the next booking can start when it ends. Hourly and
 monthly bookings can never overlap (checked by the service and by a PostgreSQL EXCLUDE
 constraint). Any "Book now" on the page pre-selects its sport or
 court (`/?sport=pickleball#book`, `/?court=badminton-court-1#book`). Booked, held, blocked and

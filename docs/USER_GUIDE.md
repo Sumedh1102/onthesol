@@ -1,131 +1,128 @@
 # User Guide — Booking a Court at On The Sol Sports Academy
 
-**For customers.** No account or sign-up is needed. You choose a court, pay online, and get a confirmation page. The whole thing takes about two minutes.
+**For customers.** No account is needed. Choose a court and your hours, pay online, and you get a confirmation page. It takes about two minutes.
 
-> **How to read the pictures:** the **red arrow** in each screenshot points to the next thing to click — the main action of that step. The text under each picture explains the rest.
+> **How to read the pictures:** the **red outline and arrow** in each screenshot mark the next thing to click.
 
-**Quick path:** Book a Court ➜ Sport ➜ Court ➜ Date ➜ Hours ➜ Time ➜ Your details ➜ Review ➜ Pay ➜ Confirmed ✅
+**Quick path:** Book a Court ➜ Court ➜ Date ➜ Time slots ➜ Your details ➜ Review ➜ Pay ➜ Confirmed ✅
+
+Courts can be booked **every day from 6:00 AM to 12:00 AM (midnight)**.
 
 ---
 
-## Step 1 — Open the website and start
+## Step 1 — Open the website
 
-Open the academy website. At the top you will see the menu. Click **Book a Court** to go straight to the booking section. Use **Court Rentals** to see prices first, or tap a sport to book it directly.
+Click **Book a Court** at the top of any page.
 
 ![Home page](user-guide-images/u01-home.png)
 
----
+You can also start from a sport, a court card or the price list. Each one opens the same booking page with your choice already selected.
 
-## Step 2 — Choose how you want to start (three ways)
+![Sports](user-guide-images/u02-sports.png)
 
-You can start booking from any of these places. They all lead to the same booking flow, with your choice already selected.
+![Courts](user-guide-images/u03-courts.png)
 
-### A. From a sport
-Scroll to **Sports** and click **Book … now** on the sport you want.
-
-![Sports section](user-guide-images/u02-sports.png)
-
-### B. From a court card
-Scroll to **Courts**. Each card shows the court, its surface and a live price. Click **Book** on the exact court you want.
-
-![Courts section](user-guide-images/u03-courts.png)
-
-### C. From the price list
-**Court Rentals** shows every court's price for **1 hour**, **2 hours** and **monthly plans**. Click **Book …** in a row to book that court.
-
-- The **2-hour price is a package price** — it is cheaper than booking 1 hour twice.
-- The same price applies at every time of day.
-- **Monthly plans** (valid Monday–Saturday) are arranged with the academy directly, using the enquiry button. They are not paid online.
+**Court Rental Pricing** lists every court's price for 1 hour, 2 hours, 3 or more hours, and the 1, 3, 6 and 12-month plans.
 
 ![Rate card](user-guide-images/u04-rate-card.png)
 
----
+For **coaching**, use the **Enquire on WhatsApp** button in the About section.
 
-## Step 3 — Choose your sport and court
-
-In the booking section, pick your **sport**, then your **court**. Each court shows its surface and price.
-
-![Choose sport and court](user-guide-images/u05-wizard-sport-court.png)
-
-> **Pickleball:** the paddle is included. The ball must be purchased separately.
+![Coaching enquiry](user-guide-images/u05-coaching-contact.png)
 
 ---
 
-## Step 4 — Pick a date and how long
+## Step 2 — Choose a court
 
-Click a **date**, then choose **1 hour** or **2 hours**. The price of each option is shown on its button.
+Each sport has its own booking page. Pick the court you want; each shows its surface, today's free slots and its prices.
 
-![Date and duration](user-guide-images/u06-wizard-date-duration.png)
+![Choose a court](user-guide-images/u06-court.png)
 
----
+> A court marked **Coming soon** (for example Pickleball Court 2) is shown but can't be booked yet.
 
-## Step 5 — Pick a time slot
-
-Slots are grouped into **Morning**, **Afternoon** and **Evening**. Tap any free slot — it turns neon green. The **Booking summary** on the right shows your sport, court, date, time and total. When it looks right, click **Continue**.
-
-Slots that are greyed out are already booked, being held by someone paying right now, blocked by the academy, or in the past.
-
-![Time slot and summary](user-guide-images/u07-wizard-slot.png)
+![Coming soon court](user-guide-images/u16-coming-soon.png)
 
 ---
 
-## Step 6 — Enter your details
+## Step 3 — Choose a date
+
+Click a date in the date strip.
+
+![Choose a date](user-guide-images/u07-date.png)
+
+---
+
+## Step 4 — Choose your time slots
+
+Each box is one hour. Click a free hour to select it, then click a later hour to select every hour in between. Clicking the first or last selected hour removes it.
+
+![First hour](user-guide-images/u08-slot-first.png)
+
+The selected time, number of slots and total price update straight away. The more hours you book, the lower the price per hour (for example ₹500 for 1 hour, ₹900 for 2 hours, ₹1,350 for 3 hours on Badminton Court 1).
+
+![Slots selected](user-guide-images/u09-slots-selected.png)
+
+Greyed-out boxes are booked, on hold (someone is paying), closed by the academy, or already past.
+
+If an **offer** is running on your date, the discount is shown before you pay. Offers apply to bookings of 2 or more hours.
+
+![Offer applied](user-guide-images/u18-offer.png)
+
+When everything looks right, click **Continue to details**.
+
+![Booking summary](user-guide-images/u10-summary.png)
+
+---
+
+## Step 5 — Enter your details
 
 Fill in your **name**, **email** and **mobile number**, then click **Review booking**.
 
-![Your details](user-guide-images/u08-details.png)
+![Your details](user-guide-images/u11-details.png)
 
 ---
 
-## Step 7 — Review and pay
+## Step 6 — Review and pay
 
-Check the court, date and time. If everything is correct, click **Pay ₹… securely**.
+Check the court, date, times and amount, then click **Pay ₹… securely**. **Your slots are held for 10 minutes** while you pay.
 
-**Your slot is now held for 10 minutes** so nobody else can take it while you pay.
+![Review booking](user-guide-images/u12-review.png)
 
-![Review booking](user-guide-images/u09-review.png)
-
----
-
-## Step 8 — Complete the payment
-
-The secure **Razorpay** payment window opens. Pay with UPI, card or net banking. Do not close the window or press Back until you see the confirmation page.
-
-![Razorpay Checkout](user-guide-images/u10-checkout.png)
-
-> This screenshot uses a **test stand-in** for Razorpay's window, so no real money was used. On the live site you will see Razorpay's own payment screen.
+Razorpay's secure payment window opens. Pay with UPI, card or net banking, and don't close the window until you see the confirmation page.
 
 ---
 
-## Step 9 — Booking confirmed ✅
+## If the payment doesn't go through
 
-You land on your **confirmation page**. It shows your booking reference (like `SP-ABC123`), court, date and time. From here you can:
+If you close the payment window or the payment fails, you'll see **Payment not completed**. Your booking is not confirmed. While the hold lasts you can **Try payment again**, or **Choose another slot**.
 
-1. See that your booking is **confirmed**.
-2. **Add to calendar** to get a reminder on your phone.
-3. **Print** the page.
-
-**Save or bookmark this page's link** — it is your private link to your booking. Bring your booking reference when you come to play.
-
-![Booking confirmed](user-guide-images/u11-confirmation.png)
+![Payment not completed](user-guide-images/u13-not-completed.png)
 
 ---
 
-## Step 10 — Policies
+## Step 7 — Booking confirmed ✅
 
-Before booking, read the **Cancellation & refund policy**. It is linked in the footer of every page, along with the Privacy policy and Terms.
+The confirmation page shows your booking reference (like `SP-AB12CD`), court, date, times and amount paid. You can **Add to calendar** or **Print** it. Save the page's link; it is your private link to your booking.
 
-![Cancellation policy](user-guide-images/u12-policy.png)
+![Booking confirmed](user-guide-images/u15-confirmed.png)
+
+---
+
+## Monthly plans
+
+Choose **1 Month**, **3 Months**, **6 Months** or **12 Months** under *Choose how to book* to reserve the same one-hour slot every Monday to Saturday. Booking for a month opens 3 days before it begins.
+
+![Monthly plans](user-guide-images/u17-monthly.png)
 
 ---
 
 ## Booking from your phone
 
-Everything works the same on a phone — the layout simply adapts, and the price table becomes cards.
+Everything works the same on a phone; the total and **Continue** button stay at the bottom of the screen.
 
 <p>
-<img src="user-guide-images/u13-mobile-home.png" width="260" alt="Home on a phone">
-<img src="user-guide-images/u14-mobile-booking.png" width="260" alt="Booking on a phone">
+<img src="user-guide-images/u19-mobile-home.png" width="260" alt="Home on a phone">
+<img src="user-guide-images/u20-mobile-booking.png" width="260" alt="Booking on a phone">
 </p>
 
 ---
@@ -134,14 +131,12 @@ Everything works the same on a phone — the layout simply adapts, and the price
 
 **Do I need an account?** No. Just your name, email and mobile number.
 
-**How long is my slot held?** 10 minutes from when you click **Pay**. If you don't finish paying, the slot is released automatically.
+**How many hours can I book?** Any number of consecutive hours between 6:00 AM and midnight.
 
-**My payment failed or I closed the window. What now?** If money was not taken, simply start again — pick the slot and pay. If money was taken but you didn't get a confirmation, wait a few minutes and open your booking link; the academy's system also confirms payments automatically in the background. If it still isn't confirmed, contact the academy with your payment details.
+**How long is my slot held?** 10 minutes from when you click **Pay**. If you don't pay, it is released automatically.
 
-**Can I book more than 2 hours?** Online bookings are 1 or 2 hours, on the hour. Make a second booking for another time, or ask about a monthly plan.
+**My payment failed or I closed the window.** Your booking isn't confirmed. Try again, or choose another slot. If money was taken but you didn't see a confirmation, open your booking link after a few minutes; payments are also confirmed automatically in the background. If it's still not confirmed, contact the academy with your payment details.
 
-**How do I cancel or get a refund?** See the **Cancellation & refund policy**, then contact the academy with your booking reference. Refunds go back to your original payment method.
+**How do I cancel or change a booking?** Contact the academy with your booking reference: onthesol74@gmail.com or the phone numbers in the **Contact** section.
 
-**How do I get a monthly plan or coaching?** Use the enquiry buttons on the website or call the numbers in the **Contact** section.
-
-**Which sports and courts are available?** Badminton (2 courts, different surfaces), Pickleball (2 courts) and Basketball (1 court). Opening times and live availability are shown on the site.
+**Which sports are available?** Badminton, Pickleball, Basketball and Table Tennis. Live availability is shown on the website.
