@@ -28,7 +28,7 @@ export function AboutSection() {
           <Image src={facilityHall} alt="The academy's indoor hall with courts under arena lights (illustration)" fill sizes="(min-width: 1024px) 50vw, 100vw" quality={70} placeholder="blur" className="-z-10 object-cover" />
           <div aria-hidden className="absolute inset-0 -z-10 bg-[linear-gradient(135deg,rgb(8_40_30/0.75)_0%,rgb(8_40_30/0.25)_60%,rgb(8_40_30/0.55)_100%)]" />
           <div className="absolute bottom-6 left-6 sm:bottom-10 sm:left-10">
-            <Wordmark size="xl" imageClassName="sm:size-32" />
+            <Wordmark size="xl" imageClassName="h-20 sm:h-28" />
             <p className="mt-3 text-sm font-semibold text-white/85">Sol to Success</p>
           </div>
         </div>

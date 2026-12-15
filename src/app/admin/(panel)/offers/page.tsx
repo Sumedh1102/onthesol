@@ -37,7 +37,7 @@ export default async function AdminOffersPage({ searchParams }: PageProps<"/admi
       <PageHeader
         eyebrow="Administrators only"
         title="Offers & Discounts"
-        description="Percentage discounts on hourly slot bookings. An active offer applies automatically to bookings whose date falls within its validity period; when several apply, the customer gets the highest one — discounts never stack."
+        description="Percentage discounts on hourly bookings of 2 or more slots booked together (a single 1-hour slot gets no discount). An active offer applies automatically to bookings whose date falls within its validity period; when several apply, the customer gets the highest one — discounts never stack."
         actions={
           <Link href="/admin/offers/new" className={buttonClass({ variant: "primary", size: "lg" })}>
             <Plus aria-hidden className="size-4" strokeWidth={2.5} /> Create New Offer

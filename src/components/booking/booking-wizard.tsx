@@ -10,7 +10,7 @@ import { MONTHLY_OPENS_DAYS_BEFORE, MONTHLY_PLANS, monthlyPlanPrice, planLabel }
 import { HOURLY_PLAN as HOURLY, planParam, samePlan, type Plan } from "@/lib/booking/plan";
 import { describeHours, maxSlotsFor, slotLabel, slotsOf, type BookingHours, type Duration } from "@/lib/booking/rules";
 import { canStartAt, slotRows, type HourRange } from "@/lib/booking/slots";
-import { formatPercent, quotePrice, type PriceQuote } from "@/lib/offers";
+import { formatPercent, MIN_OFFER_SLOTS, offerForSlots, quotePrice, type PriceQuote } from "@/lib/offers";
 import { formatDate, formatDuration, formatMinutes, formatMoney, formatMonth, formatPeriod, formatTimeRange } from "@/lib/format";
 import { hourlyPricingLabel } from "@/lib/pricing";
 import { addDays, diffDays } from "@/lib/time";
@@ -77,7 +77,7 @@ function Availability({ court, count, loading, where }: { court: PublicCourt; co
 }
 
 /** Under the hourly slot grid: what's selected and what it costs (the server recomputes the price). */
-function SelectionSummary({ picked, quote }: { picked: HourRange | null; quote: PriceQuote | null }) {
+function SelectionSummary({ picked, quote, offer }: { picked: HourRange | null; quote: PriceQuote | null; offer?: { name: string; discountBps: number } | null }) {
   if (!picked) {
     return <p className="mt-4 rounded-xl border border-dashed border-line-strong px-4 py-3 text-sm text-muted">No slots selected yet. Tap a free slot to start.</p>;
   }
@@ -121,6 +121,13 @@ function SelectionSummary({ picked, quote }: { picked: HourRange | null; quote: 
           <Tag aria-hidden className="size-4 shrink-0 text-neon-ink" />
           <span>
             {quote.offer.name} ({formatPercent(quote.offer.discountBps)} OFF) applied: you save {formatMoney(quote.discount)}
+          </span>
+        </p>
+      ) : offer && picked.slots < MIN_OFFER_SLOTS ? (
+        <p data-testid="offer-hint" className="mt-3 flex items-center gap-2 rounded-lg bg-paper px-3 py-2 text-sm text-ink">
+          <Tag aria-hidden className="size-4 shrink-0 text-neon-ink" />
+          <span>
+            Book {MIN_OFFER_SLOTS} or more hours together to get {offer.name} ({formatPercent(offer.discountBps)} OFF).
           </span>
         </p>
       ) : null}
@@ -300,6 +307,7 @@ export function BookingWizard({
   // The hours the customer has clicked: one unbroken run (a monthly plan's daily slot is one hour).
   const picked: HourRange | null = start !== null && startOk ? { start, slots: isMonthly ? 1 : slotCount } : null;
   // The price shown: the court's package price for the slots less the best offer on that date
+  // (offers need 2+ slots booked together)
   // (hourly), or the server's plan price (monthly). The server computes the amount actually
   // charged either way, with the same functions.
   const quote: PriceQuote | null = court
@@ -308,7 +316,7 @@ export function BookingWizard({
           const p = (courtAvail as MonthlyAvailability["courts"][number] | undefined)?.price ?? monthlyPrice;
           return p === null ? null : quotePrice(p, null);
         })()
-      : quotePrice(priceForDuration(court, duration), hourlyAvail?.offer ?? null)
+      : quotePrice(priceForDuration(court, duration), offerForSlots(hourlyAvail?.offer ?? null, slotCount))
     : null;
   const price = quote?.total ?? null;
 
@@ -659,7 +667,7 @@ export function BookingWizard({
                             </Alert>
                           ) : null}
                           <TimeSlotGrid slots={slots} closeMinute={hours.closeMinute} selection={picked} max={isMonthly ? 1 : maxSlotsFor(hours)} onChange={pickSlots} />
-                          {!isMonthly ? <SelectionSummary picked={picked} quote={picked ? quote : null} /> : null}
+                          {!isMonthly ? <SelectionSummary picked={picked} quote={picked ? quote : null} offer={hourlyAvail?.offer ?? null} /> : null}
                         </div>
                       )}
                     </>

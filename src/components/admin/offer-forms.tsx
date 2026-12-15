@@ -185,7 +185,7 @@ export function OfferForm({ offer, targets, today }: { offer?: OfferFormValue; t
       </fieldset>
 
       <div className="rounded-xl border border-line bg-paper px-4 py-3 text-xs leading-relaxed text-muted">
-        Offers apply to hourly slot bookings (not monthly plans). If several offers apply to the same booking, only the highest discount is given — offers never stack. Bookings already made
+        Offers apply to hourly bookings of 2 or more slots booked together — not to a single 1-hour slot, and not to monthly plans. If several offers apply to the same booking, only the highest discount is given — offers never stack. Bookings already made
         keep the price they were charged.
       </div>
 

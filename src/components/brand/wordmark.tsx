@@ -1,23 +1,26 @@
 import Image from "next/image";
-import logo from "@/assets/brand/on-the-sol-logo.jpg";
+import logo from "@/assets/brand/on-the-sol-logo.webp";
 import { site } from "@/content/site";
 import { cn } from "@/lib/utils";
 
-/** Rendered heights (px) of the logo; it is square, so the width is the same. */
+/**
+ * Rendered heights of the logo; the width follows from its shape (2000 × 627, about 3.2 : 1).
+ * Override with a height class (e.g. `sm:h-14`) via `imageClassName`.
+ */
 const SIZES = {
-  sm: "size-12",
-  md: "size-14",
-  lg: "size-24",
-  xl: "size-28",
+  sm: "h-12",
+  md: "h-14",
+  lg: "h-20",
+  xl: "h-24",
 } as const;
 
-/** Largest rendered width per size (px), including responsive overrides, for `sizes`. */
-const SIZES_PX = { sm: 64, md: 56, lg: 96, xl: 128 } as const;
+/** Largest rendered width per size (px), including the responsive overrides in use, for `sizes`. */
+const SIZES_PX = { sm: 180, md: 180, lg: 255, xl: 360 } as const;
 
 /**
- * The academy's original logo ("On The Sol" over the players and "Sol To Success!"), used
- * as-is: never redrawn, cropped or stretched. The image already carries the brand name, so no
- * text sits beside it. Its background is white, so on light surfaces (`tone="dark"`) it sits
+ * The academy's logo (the round "Sol To Success!" emblem beside "On The Sol Sports Academy"),
+ * used as-is: never redrawn, cropped or stretched. The image already carries the brand name, so
+ * no text sits beside it. Its background is white, so on light surfaces (`tone="dark"`) it sits
  * straight on the page; on green surfaces (`tone="light"`, the default) it sits on a white
  * rounded tile, like a badge.
  */
@@ -46,7 +49,7 @@ export function Wordmark({
         quality={80}
         loading={eager ? "eager" : undefined}
         fetchPriority={eager ? "high" : undefined}
-        className={cn("object-contain", SIZES[size], tone === "light" && "rounded-xl", imageClassName)}
+        className={cn("w-auto object-contain", SIZES[size], tone === "light" && "rounded-xl", imageClassName)}
       />
     </span>
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestOffer, discountAmount, formatPercent, offerApplies, offerStatus, parsePercent, quotePrice, type OfferRule } from "./offers";
+import { bestOffer, discountAmount, offerForSlots, formatPercent, offerApplies, offerStatus, parsePercent, quotePrice, type OfferRule } from "./offers";
 
 const offer = (o: Partial<OfferRule> = {}): OfferRule => ({
   id: o.id ?? "o1",
@@ -70,6 +70,13 @@ describe("one offer per booking: the highest discount", () => {
 describe("discount maths", () => {
   it("3 slots ₹1,450 with 20% off: −₹290, ₹1,160 payable", () => {
     expect(quotePrice(145_000, offer())).toEqual({ subtotal: 145_000, discount: 29_000, total: 116_000, offer: { id: "o1", name: "Summer Special", discountBps: 2000 } });
+  });
+
+  it("needs 2 or more slots booked together: a 1-hour slot gets no offer", () => {
+    expect(offerForSlots(offer(), 1)).toBeNull();
+    expect(offerForSlots(offer(), 2)?.id).toBe("o1");
+    expect(quotePrice(50_000, offerForSlots(offer(), 1))).toEqual({ subtotal: 50_000, discount: 0, total: 50_000, offer: null });
+    expect(quotePrice(90_000, offerForSlots(offer(), 2)).discount).toBe(18_000);
   });
 
   it("handles different percentages and rounds to the nearest paisa", () => {

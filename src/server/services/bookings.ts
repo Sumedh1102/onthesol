@@ -22,7 +22,7 @@ import { audit } from "@/server/audit";
 import { getBookingSettings, hoursOf } from "@/server/settings";
 import { bookingRuleViolation, DomainError, isExclusionViolation, isUniqueViolation } from "@/server/errors";
 import { randomCode } from "@/server/security";
-import { bestOffer, quotePrice, type PriceQuote } from "@/lib/offers";
+import { bestOffer, offerForSlots, quotePrice, type PriceQuote } from "@/lib/offers";
 import { liveOffersOn } from "@/server/services/offers";
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -201,7 +201,8 @@ export type HourlyAvailability = Awaited<ReturnType<typeof getAvailability>>;
 export async function quoteHourly(conn: DbOrTx, court: Court, date: string, duration: Duration): Promise<PriceQuote> {
   const subtotal = priceForDuration(court, duration);
   const offer = bestOffer(await liveOffersOn(conn, date), { date, sportId: court.sportId, courtId: court.id });
-  return quotePrice(subtotal, offer);
+  // Offers need 2+ slots booked together; a 1-hour booking pays the full price.
+  return quotePrice(subtotal, offerForSlots(offer, duration / 60));
 }
 
 /**

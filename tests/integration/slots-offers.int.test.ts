@@ -188,43 +188,43 @@ describe("offers — applied by the server to the booking date", () => {
 
   it("doesn't apply before its first day or after its last day (booking date, not today)", async () => {
     await createOffer(offerInput({ validFrom: addDays(DAY, 1), validUntil: addDays(DAY, 2) }), ACTOR);
-    expect((await hold("badminton-court-2", 9 * H, 1, DAY)).discount).toBe(0); // before
-    expect((await hold("badminton-court-2", 9 * H, 1, addDays(DAY, 1))).discount).toBe(8_000); // first day
-    expect((await hold("badminton-court-2", 9 * H, 1, addDays(DAY, 2))).discount).toBe(8_000); // last day
-    expect((await hold("badminton-court-2", 9 * H, 1, addDays(DAY, 3))).discount).toBe(0); // expired
+    expect((await hold("badminton-court-2", 9 * H, 2, DAY)).discount).toBe(0); // before
+    expect((await hold("badminton-court-2", 9 * H, 2, addDays(DAY, 1))).discount).toBe(14_000); // first day: 20% of ₹700
+    expect((await hold("badminton-court-2", 9 * H, 2, addDays(DAY, 2))).discount).toBe(14_000); // last day
+    expect((await hold("badminton-court-2", 9 * H, 2, addDays(DAY, 3))).discount).toBe(0); // expired
   });
 
   it("an offer created today for a future booking date applies to that date only", async () => {
     // Valid today only: a booking made today for a later date gets nothing.
     await createOffer(offerInput({ validFrom: TODAY, validUntil: TODAY }), ACTOR);
-    expect((await hold("badminton-court-2", 10 * H, 1, DAY)).discount).toBe(0);
+    expect((await hold("badminton-court-2", 10 * H, 2, DAY)).discount).toBe(0);
   });
 
   it("inactive and archived offers are never applied", async () => {
     const a = await createOffer(offerInput({ isActive: false }), ACTOR);
-    expect((await hold("pickleball-court-1", 6 * H)).discount).toBe(0);
+    expect((await hold("pickleball-court-1", 6 * H, 2)).discount).toBe(0);
     await setOfferActive(a.id, true, ACTOR);
-    expect((await hold("pickleball-court-1", 7 * H)).discount).toBe(8_000);
+    expect((await hold("pickleball-court-1", 8 * H, 2)).discount).toBe(14_000); // 20% of ₹700
     await setOfferArchived(a.id, true, ACTOR);
-    expect((await hold("pickleball-court-1", 8 * H)).discount).toBe(0);
+    expect((await hold("pickleball-court-1", 10 * H, 2)).discount).toBe(0);
   });
 
   it("applies different percentages exactly", async () => {
     const o = await createOffer(offerInput({ discountBps: 500 }), ACTOR);
     expect((await hold("basketball-court-1", 6 * H, 2)).discount).toBe(6_500); // 5% of ₹1,300
     await updateOffer(o.id, offerInput({ discountBps: 1250 }), ACTOR);
-    expect((await hold("basketball-court-1", 9 * H, 1)).discount).toBe(8_750); // 12.5% of ₹700
+    expect((await hold("basketball-court-1", 9 * H, 2)).discount).toBe(16_250); // 12.5% of ₹1,300
     await updateOffer(o.id, offerInput({ discountBps: 9000 }), ACTOR);
-    expect((await hold("basketball-court-1", 11 * H, 1)).total).toBe(7_000); // 90% off ₹700
+    expect((await hold("basketball-court-1", 11 * H, 2)).total).toBe(13_000); // 90% off ₹1,300
   });
 
   it("sport-specific and court-specific offers only reach their sport / court", async () => {
     const badminton = await court("badminton-court-1");
     await createOffer(offerInput({ name: "Badminton Week", scope: "SPORT", sportId: badminton.sportId, discountBps: 1000 }), ACTOR);
     await createOffer(offerInput({ name: "Table Deal", scope: "COURT", courtId: (await court("table-tennis-table-1")).id, discountBps: 3000 }), ACTOR);
-    expect((await hold("badminton-court-1", 9 * H)).offerName).toBe("Badminton Week");
-    expect((await hold("badminton-court-2", 9 * H)).offerName).toBe("Badminton Week");
-    expect((await hold("pickleball-court-1", 9 * H)).offerName).toBeNull();
+    expect((await hold("badminton-court-1", 9 * H, 2)).offerName).toBe("Badminton Week");
+    expect((await hold("badminton-court-2", 9 * H, 2)).offerName).toBe("Badminton Week");
+    expect((await hold("pickleball-court-1", 9 * H, 2)).offerName).toBeNull();
     const tt = await hold("table-tennis-table-1", 9 * H, 2);
     expect(tt).toMatchObject({ offerName: "Table Deal", subtotal: 70_000, discount: 21_000, total: 49_000 });
   });
@@ -236,7 +236,7 @@ describe("offers — applied by the server to the booking date", () => {
     await createOffer(offerInput({ name: "Court 1 15", scope: "COURT", courtId: badminton.id, discountBps: 1500 }), ACTOR);
     const b = await hold("badminton-court-1", 9 * H, 3);
     expect(b).toMatchObject({ offerName: "Badminton 25", subtotal: 135_000, discount: 33_750, total: 101_250 });
-    expect((await hold("pickleball-court-1", 9 * H)).offerName).toBe("Everything 10");
+    expect((await hold("pickleball-court-1", 9 * H, 2)).offerName).toBe("Everything 10");
   });
 
   it("editing or deleting an offer never changes an existing booking's price", async () => {
@@ -254,7 +254,18 @@ describe("offers — applied by the server to the booking date", () => {
   it("monthly plans are not discounted (package prices)", async () => {
     await createOffer(offerInput({ validFrom: TODAY, validUntil: addDays(TODAY, 400) }), ACTOR);
     // Hourly on the same court is discounted; the monthly path never consults offers.
-    expect((await hold("badminton-court-1", 9 * H)).discount).toBe(10_000);
+    expect((await hold("badminton-court-1", 9 * H, 2)).discount).toBe(18_000);
+  });
+
+  it("a single 1-hour slot gets no offer; 2 or more slots booked together do", async () => {
+    const offer = await createOffer(offerInput(), ACTOR);
+    const one = await hold("badminton-court-2", 6 * H, 1);
+    expect(one).toMatchObject({ subtotal: 40_000, discount: 0, total: 40_000, offerId: null, offerName: null, slotCount: 1 });
+    const two = await hold("badminton-court-2", 8 * H, 2);
+    expect(two).toMatchObject({ subtotal: 70_000, discount: 14_000, total: 56_000, offerId: offer.id, slotCount: 2 });
+    // The booking page still learns of the offer, to tell 1-hour customers how to get it.
+    const a = await getAvailability({ date: DAY, duration: H, courtSlug: "badminton-court-2" });
+    expect(a.courts[0]!.offer?.id).toBe(offer.id);
   });
 });
 
@@ -281,9 +292,9 @@ describe("payment — Razorpay receives and verifies the discounted amount", () 
 
   it("refuses a payment of the undiscounted amount for a discounted booking", async () => {
     await createOffer(offerInput(), ACTOR);
-    const booking = await hold("badminton-court-1", 9 * H, 1);
+    const booking = await hold("badminton-court-1", 9 * H, 2);
     const checkout = await startCheckout(booking);
-    const paid = await fakePay(FAKE, checkout.orderId, "captured", 50_000);
+    const paid = await fakePay(FAKE, checkout.orderId, "captured", 90_000);
     await expectRejected(verifyCheckout({ code: booking.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature }), "PAYMENT_FAILED");
     const [b] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
     expect(b!.status).not.toBe("CONFIRMED");

@@ -141,7 +141,7 @@ src/server/services/     bookings (holds under a court lock), admin, scheduled j
 src/server/payments/     Razorpay client + payment lifecycle
 src/server/auth/         admin sessions (scrypt passwords, revocable sessions)
 src/assets/images/       3D-rendered sports imagery (illustrative)
-src/assets/brand/        the academy's original logo (on-the-sol-logo.jpg, used unmodified)
+src/assets/brand/        the academy's original logo (on-the-sol-logo.webp, used unmodified)
 drizzle/                 migrations (0001 EXCLUDE constraint, 0004 archive, 0005 rate card + rules trigger)
 scripts/                 release step, setup, demo seed, admin CLI
 tests/                   integration + Playwright E2E, fake Razorpay API

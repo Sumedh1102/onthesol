@@ -12,8 +12,9 @@
  * - Discounts never stack: when several offers apply, the single highest discount wins.
  * - The discount is a percentage of the booking's base amount, rounded to the nearest paisa,
  *   and never brings the amount below ₹1 (the smallest online payment).
- * - Offers apply to hourly slot bookings. Monthly and long-term plans are package prices and
- *   are not discounted.
+ * - Offers apply to hourly slot bookings of at least `MIN_OFFER_SLOTS` (2) consecutive slots
+ *   booked together; a single 1-hour slot is never discounted. Monthly and long-term plans are
+ *   package prices and are not discounted.
  *
  * Percentages are stored in basis points (hundredths of a percent): 2000 = 20%, 1250 = 12.5%.
  */
@@ -25,6 +26,8 @@ export type OfferScopeValue = (typeof OFFER_SCOPES)[number];
 export const MAX_DISCOUNT_BPS = 9000;
 /** Smallest amount Razorpay can charge (₹1 in paise). */
 export const MIN_PAYABLE = 100;
+/** Fewest slots (hours) a booking needs for an offer to apply: 1-hour bookings get no offer. */
+export const MIN_OFFER_SLOTS = 2;
 /** Quick picks in the admin form; any other percentage can be typed in. */
 export const PRESET_PERCENTAGES = [5, 10, 15, 20, 25] as const;
 
@@ -84,6 +87,11 @@ export function bestOffer<T extends OfferRule>(offers: readonly T[], target: Off
   const eligible = offers.filter((o) => offerApplies(o, target));
   eligible.sort((a, b) => b.discountBps - a.discountBps || rank[a.scope] - rank[b.scope] || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return eligible[0] ?? null;
+}
+
+/** The offer a booking of `slots` slots gets: none below `MIN_OFFER_SLOTS`. */
+export function offerForSlots<T>(offer: T | null, slots: number): T | null {
+  return slots >= MIN_OFFER_SLOTS ? offer : null;
 }
 
 /** Discount (paise) of `bps` on `subtotal`, rounded to the nearest paisa, leaving at least ₹1 to pay. */

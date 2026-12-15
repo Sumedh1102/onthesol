@@ -113,7 +113,7 @@ export function NavigationBar() {
     >
       <nav aria-label="Main" className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:h-[4.5rem] sm:px-6 lg:px-8">
         <Link href="/#top" className="rounded-lg" aria-label={`${site.name} — home`} onClick={() => setOpen(false)}>
-          <Wordmark eager tone="dark" size="sm" imageClassName="size-14 sm:size-16" />
+          <Wordmark eager tone="dark" size="sm" imageClassName="h-12 sm:h-14" />
         </Link>
 
         <ul className="hidden items-center gap-1 xl:flex">

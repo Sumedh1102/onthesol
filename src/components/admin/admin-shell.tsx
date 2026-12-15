@@ -71,7 +71,7 @@ export function AdminShell({ adminName, role, logout, children }: { adminName: s
     <div data-admin-shell className="min-h-dvh bg-paper lg:grid lg:grid-cols-[16rem_1fr] lg:bg-ink">
       <aside className="sticky top-0 hidden h-dvh flex-col bg-ink px-4 py-6 lg:flex">
         <Link href="/admin" aria-label="Admin dashboard home" className="mb-8 px-2">
-          <Wordmark size="lg" />
+          <Wordmark size="md" />
           <span className="eyebrow mt-3 block text-[0.62rem] text-ink-muted">{role === "ADMIN" ? "Admin dashboard" : "Staff dashboard"}</span>
         </Link>
         {nav}
@@ -79,7 +79,7 @@ export function AdminShell({ adminName, role, logout, children }: { adminName: s
 
       <header className="sticky top-0 z-40 flex h-16 items-center justify-between bg-ink px-4 lg:hidden">
         <Link href="/admin" aria-label="Admin dashboard home">
-          <Wordmark size="sm" className="p-0.5" imageClassName="size-11" />
+          <Wordmark size="sm" className="p-0.5" imageClassName="h-10" />
         </Link>
         <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="admin-menu" aria-label={open ? "Close menu" : "Open menu"} className="grid size-11 place-items-center rounded-full text-white hover:bg-white/10">
           {open ? <X className="size-6" /> : <Menu className="size-6" />}

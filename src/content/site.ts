@@ -47,9 +47,8 @@ export const site = {
    * /admin/courts to match.) `days` uses schema.org day names for the structured data.
    */
   openingHours: [
-    { label: "Mon – Tue, Thu – Sat", days: ["Monday", "Tuesday", "Thursday", "Friday", "Saturday"], opens: "06:00", closes: "23:30", text: "6:00 AM – 11:30 PM" },
-    { label: "Wednesday", days: ["Wednesday"], opens: "06:00", closes: "23:00", text: "6:00 AM – 11:00 PM" },
-    { label: "Sunday", days: ["Sunday"], opens: "10:00", closes: "23:30", text: "10:00 AM – 11:30 PM" },
+    // Open 6 AM to 12 midnight every day ("23:59" is schema.org's way of saying until midnight).
+    { label: "Monday – Sunday", days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], opens: "06:00", closes: "23:59", text: "6:00 AM – 12:00 AM (midnight)" },
   ],
 } as const;
 
