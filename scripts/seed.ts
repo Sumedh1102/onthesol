@@ -10,10 +10,11 @@ import { count, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../src/server/db/schema";
+import { normalizeDatabaseUrl } from "../src/server/db/url";
 import { DEMO_MARKER, seedDemo } from "./lib/demo-seed";
 
 async function main() {
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const pool = new Pool({ connectionString: normalizeDatabaseUrl(process.env.DATABASE_URL) });
   const db = drizzle(pool, { schema });
   try {
     const [{ n: users } = { n: 0 }] = await db.select({ n: count() }).from(schema.users);
