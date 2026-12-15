@@ -9,7 +9,7 @@ import { DomainError, isExclusionViolation } from "@/server/errors";
 import { audit } from "@/server/audit";
 import { sendEmail } from "@/server/email";
 import { bookingAccessToken, randomCode } from "@/server/security";
-import { transitionBooking } from "@/server/services/bookings";
+import { releaseHold, transitionBooking } from "@/server/services/bookings";
 import {
   capturePaymentApi,
   createOrder,
@@ -204,7 +204,7 @@ export async function verifyCheckout(input: { code: string; orderId: string; pay
   const booking = local?.bookingId ? (await db.select().from(bookings).where(eq(bookings.id, local.bookingId)).limit(1))[0] : null;
   if (!local || !booking || booking.code !== input.code) throw new DomainError("Payment not found for this booking.", "NOT_FOUND", 404);
   if (!isValidCheckoutSignature(input, cfg.keySecret)) {
-    throw new DomainError("We couldn't verify this payment. If money was deducted, it will be confirmed or refunded automatically.", "PAYMENT_FAILED", 400);
+    throw new DomainError("We couldn't verify this payment. If money was deducted, check your booking status: the booking is confirmed once Razorpay reports the payment.", "PAYMENT_FAILED", 400);
   }
 
   const captured = await ensureCaptured(local, await fetchPayment(input.paymentId));
@@ -317,6 +317,87 @@ export async function handleAuthorized(input: { orderId: string; paymentId: stri
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
+/* Customer-side status checks                                               */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Where a booking's payment stands, as far as Razorpay and our records say:
+ *   paid        the booking is paid / confirmed
+ *   processing  Razorpay has a payment attempt that hasn't finished (e.g. a UPI collect request
+ *               still waiting for approval) — don't release the slot or ask for a second payment
+ *   unpaid      no successful or pending attempt: the customer may retry or give up the slot
+ *   ended       the booking is no longer payable (expired, cancelled, refunded)
+ *   unknown     Razorpay couldn't be asked (network/API error): nothing may be assumed
+ */
+export type PaymentCheck = "paid" | "processing" | "unpaid" | "ended" | "unknown";
+
+const PAID_STATUSES = new Set(["PAID", "CONFIRMED"]);
+const PAYABLE_STATUSES = new Set(["PENDING", "PAYMENT_INITIATED"]);
+
+/**
+ * Asks Razorpay about every order of a held booking. A payment that went through but whose
+ * browser callback never arrived (tab closed, network drop) is captured and confirmed here via
+ * the same idempotent `recordCapture` the webhook and reconciliation use. Never confirms
+ * anything on the browser's word.
+ */
+async function checkWithRazorpay(bookingId: string): Promise<"paid" | "processing" | "unpaid" | "unknown"> {
+  const open = await db
+    .select()
+    .from(payments)
+    .where(and(eq(payments.bookingId, bookingId), eq(payments.provider, PROVIDER), inArray(payments.status, ["INITIATED", "FAILED", "PAID"])))
+    .orderBy(desc(payments.createdAt));
+  if (open.some((p) => p.status === "PAID")) return "paid";
+  let processing = false;
+  try {
+    for (const local of open) {
+      if (!local.providerOrderId) continue;
+      const attempts = await fetchOrderPayments(local.providerOrderId);
+      const done = attempts.find((p) => p.status === "captured") ?? attempts.find((p) => p.status === "authorized");
+      if (done) {
+        const captured = await ensureCaptured(local, done);
+        if (captured) {
+          await recordCapture({ orderId: local.providerOrderId, paymentId: captured.id, amount: captured.amount });
+          return "paid";
+        }
+        processing = true;
+      }
+      if (attempts.some((p) => p.status === "created")) processing = true;
+    }
+  } catch (err) {
+    console.error("[payments] status check failed", bookingId, err);
+    return "unknown";
+  }
+  return processing ? "processing" : "unpaid";
+}
+
+/** The customer-facing payment status of a booking (checks Razorpay while the booking is payable). */
+export async function checkBookingPayment(code: string): Promise<{ status: string; payment: PaymentCheck; holdExpiresAt: string | null }> {
+  const [booking] = await db.select().from(bookings).where(eq(bookings.code, code)).limit(1);
+  if (!booking) throw new DomainError("Booking not found.", "NOT_FOUND", 404);
+  let payment: PaymentCheck;
+  if (PAID_STATUSES.has(booking.status)) payment = "paid";
+  else if (!PAYABLE_STATUSES.has(booking.status)) payment = "ended";
+  else payment = paymentsEnabled() ? await checkWithRazorpay(booking.id) : "unpaid";
+
+  const [after] = await db.select({ status: bookings.status, holdExpiresAt: bookings.holdExpiresAt }).from(bookings).where(eq(bookings.id, booking.id)).limit(1);
+  if (after && PAID_STATUSES.has(after.status)) payment = "paid";
+  return { status: after?.status ?? booking.status, payment, holdExpiresAt: after?.holdExpiresAt?.toISOString() ?? null };
+}
+
+/**
+ * The customer gave up a held slot (closed checkout and chose another slot). Closing Razorpay
+ * doesn't prove the payment failed, so Razorpay is asked first: the hold is released only when
+ * it reports no successful or in-progress payment. Otherwise the hold is kept (a captured
+ * payment confirms the booking; one still processing keeps the slot until its hold ends).
+ */
+export async function releaseUnpaidHold(code: string): Promise<{ released: boolean; payment: PaymentCheck }> {
+  const check = await checkBookingPayment(code);
+  if (check.payment !== "unpaid") return { released: false, payment: check.payment };
+  await releaseHold(code);
+  return { released: true, payment: "unpaid" };
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
 /* Refunds                                                                   */
 /* ────────────────────────────────────────────────────────────────────────── */
 
@@ -394,7 +475,7 @@ export async function refundPayment(
   await sendEmail({
     to: payment.payerEmail,
     subject: `Refund initiated · ${site.name}`,
-    text: `Hi ${payment.payerName},\n\nWe've refunded ${formatMoney(payment.amount)} (receipt ${payment.receiptNumber}) to your original payment method. Reason: ${opts.reason}.\nRazorpay refund reference: ${refund.id}. Refunds usually reach your account within 5–7 working days.\n\n${site.name}`,
+    text: `Hi ${payment.payerName},\n\nWe've refunded ${formatMoney(payment.amount)} (receipt ${payment.receiptNumber}) to your original payment method. Reason: ${opts.reason}.\nRazorpay refund reference: ${refund.id}.\n\n${site.name}`,
   });
 }
 

@@ -8,6 +8,7 @@
  */
 import { SPORT_SLUGS } from "@/lib/booking/rules";
 import type { CourtStatusValue } from "@/lib/court-status";
+import { formatMoney } from "@/lib/format";
 
 export const MONTHLY_TERMS = [
   { key: "monthlyPrice1m", months: 1, label: "1 Month" },
@@ -138,4 +139,26 @@ export function monthlySavings(monthly: MonthlyPrices): MonthlySavings {
     out[term.key] = saving > 0 ? saving : null;
   }
   return out;
+}
+
+/**
+ * The per-hour rate (paise) of a court whose multi-hour packages are all the same hourly rate —
+ * e.g. ₹900 for 2 hours, ₹1,350 for 3, ₹1,800 for 4, … = ₹450/hour from 2 hours — or null when
+ * its packages differ (they are then listed one by one). Needs at least one longer package.
+ */
+export function multiHourRate(court: { price2h: number; longerPrices: readonly number[] }): number | null {
+  if (!court.longerPrices.length || court.price2h % 2 !== 0) return null;
+  const rate = court.price2h / 2;
+  return court.longerPrices.every((p, i) => p === rate * (i + 3)) ? rate : null;
+}
+
+/**
+ * "₹500/hour" (1 hour) or "₹450/hour × 3 hours" — the rate a booking of `slots` hours is charged
+ * at, from its base amount; "Package price for 3 hours" when that isn't a whole per-hour rate.
+ */
+export function hourlyPricingLabel(subtotal: number, slots: number): string {
+  if (!Number.isInteger(slots) || slots < 1) return "";
+  if (subtotal % slots !== 0) return `Package price for ${slots} hours`;
+  const rate = formatMoney(subtotal / slots);
+  return slots === 1 ? `${rate}/hour` : `${rate}/hour × ${slots} hours`;
 }

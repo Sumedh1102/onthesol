@@ -35,7 +35,7 @@ test("mobile: menu, layout and a full booking with the bottom bar", async ({ pag
   expect(box!.y + box!.height).toBeLessThanOrEqual(vp.height + 1);
   expect(box!.width).toBeLessThanOrEqual(vp.width);
   await page.getByRole("button", { name: /Pay ₹400 securely/ }).click();
-  await page.getByRole("dialog", { name: /Razorpay Checkout/ }).getByRole("button", { name: "Pay" }).click();
+  await page.getByRole("dialog", { name: /Razorpay Checkout/ }).getByRole("button", { name: "Pay", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Booking confirmed");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   expect(consoleErrors).toEqual([]);

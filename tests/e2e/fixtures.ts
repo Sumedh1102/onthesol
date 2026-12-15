@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { test as base, expect, type Page } from "@playwright/test";
+import { Pool } from "pg";
 import { fakePay } from "../fake-razorpay";
 import { E2E } from "../../playwright.config";
 
@@ -19,7 +20,7 @@ window.Razorpay.prototype.open = function () {
   el.setAttribute("aria-label", "Razorpay Checkout (test double)");
   el.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:#fff;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;font:16px sans-serif";
   el.innerHTML = '<p>Test checkout · <span data-amount>' + o.amount + '</span> ' + o.currency + ' · <span data-order>' + o.order_id + '</span> · key <span data-key>' + o.key + '</span></p>' +
-    '<button id="rzp-pay">Pay</button><button id="rzp-fail">Fail attempt</button><button id="rzp-close">Close</button>';
+    '<button id="rzp-pay">Pay</button><button id="rzp-fail">Fail attempt</button><button id="rzp-pay-lost">Pay, callback lost</button><button id="rzp-close">Close</button>';
   document.body.appendChild(el);
   el.querySelector("#rzp-pay").onclick = async function () {
     var r = await window.__fakePay(o.order_id, "captured");
@@ -28,7 +29,14 @@ window.Razorpay.prototype.open = function () {
   };
   el.querySelector("#rzp-fail").onclick = async function () {
     await window.__fakePay(o.order_id, "failed");
-    if (self.handlers["payment.failed"]) self.handlers["payment.failed"]({ error: { description: "Your card was declined." } });
+    if (self.handlers["payment.failed"]) self.handlers["payment.failed"]({ error: { code: "BAD_REQUEST_ERROR", reason: "card_declined", source: "issuer", step: "payment_authorization", description: "Your card was declined." } });
+  };
+  // The payment goes through at Razorpay, but the browser never gets the success callback
+  // (tab lost connection, phone switched apps): only the window closes.
+  el.querySelector("#rzp-pay-lost").onclick = async function () {
+    await window.__fakePay(o.order_id, "captured");
+    el.remove();
+    o.modal && o.modal.ondismiss && o.modal.ondismiss();
   };
   el.querySelector("#rzp-close").onclick = function () { el.remove(); o.modal && o.modal.ondismiss && o.modal.ondismiss(); };
 };`;
@@ -104,4 +112,14 @@ export async function fillDetails(page: Page, who = { name: "Asha Verma", email:
   await dialog.getByLabel("Mobile number").fill(who.phone);
   await page.getByRole("button", { name: "Review booking" }).click();
   await expect(page.getByRole("dialog", { name: "Review booking" })).toBeVisible();
+}
+
+/**
+ * Every test books from the same IP, and POST /api/bookings allows 12 per IP per 10 minutes:
+ * start a test that books with a fresh booking rate-limit window.
+ */
+export async function freshBookingWindow() {
+  const pool = new Pool({ connectionString: process.env.E2E_DATABASE_URL, max: 1 });
+  await pool.query("DELETE FROM rate_limits WHERE key LIKE 'booking:%'");
+  await pool.end();
 }

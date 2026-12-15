@@ -12,6 +12,7 @@ import { describeHours, maxSlotsFor, slotLabel, slotsOf, type BookingHours, type
 import { canStartAt, slotRows, type HourRange } from "@/lib/booking/slots";
 import { formatPercent, quotePrice, type PriceQuote } from "@/lib/offers";
 import { formatDate, formatDuration, formatMinutes, formatMoney, formatMonth, formatPeriod, formatTimeRange } from "@/lib/format";
+import { hourlyPricingLabel } from "@/lib/pricing";
 import { addDays, diffDays } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { PublicCourt, PublicSport } from "@/server/queries/public";
@@ -108,6 +109,11 @@ function SelectionSummary({ picked, quote }: { picked: HourRange | null; quote: 
               <span className="text-subtle">—</span>
             )}
           </dd>
+          {quote ? (
+            <dd className="tabular mt-0.5 text-xs text-muted" data-testid="slot-rate">
+              {hourlyPricingLabel(quote.subtotal, picked.slots)}
+            </dd>
+          ) : null}
         </div>
       </dl>
       {quote?.offer ? (
@@ -377,6 +383,7 @@ export function BookingWizard({
   ];
   const priceRows: [string, string][] = quote
     ? [
+        ...(!isMonthly && selection ? ([["Pricing", hourlyPricingLabel(quote.subtotal, slotCount)]] as [string, string][]) : []),
         ["Base amount", formatMoney(quote.subtotal)],
         ...(quote.offer ? ([[`${quote.offer.name} (${formatPercent(quote.offer.discountBps)} OFF)`, `−${formatMoney(quote.discount)}`]] as [string, string][]) : []),
       ]

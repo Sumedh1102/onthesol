@@ -181,8 +181,8 @@ These tests don't replace a test-mode payment with real Razorpay keys before goi
   enforced. If the academy confirms a closure, add it as blocks in `/admin/courts`.
 - **Number of pickleball courts** — the booking system has two; the site doesn't advertise a
   count until it is confirmed.
-- The bracketed sections of the policy pages (cancellation terms, monthly plan terms, facility
-  rules, data retention).
+- The bracketed sections of the policy pages (facility rules, data retention). There is no
+  public cancellation & refund policy (removed on purpose; don't add one without the academy).
 - Rate card values in `/admin/courts` (set from the academy's rate card; verify before launch).
 
 The court images are illustrative 3D renders made for this project, not photos of the

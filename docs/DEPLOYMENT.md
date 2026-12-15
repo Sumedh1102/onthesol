@@ -180,7 +180,7 @@ point the demo workflow at a real database.
 
 - [ ] Sign in at `/admin/login` and change the password (Account).
 - [ ] Replace every `[placeholder]` in `src/content/site.ts` (phone, email, address, legal name)
-      and complete the bracketed sections of the policy pages (`src/app/(site)/{privacy,terms,cancellation-policy}`).
+      and complete the bracketed sections of the policy pages (`src/app/(site)/{privacy,terms}`). There is deliberately no public cancellation & refund policy page.
 - [ ] Check court prices (1 h, 2 h, monthly plans), surfaces, descriptions and status in `/admin/courts`.
 - [ ] Confirm the online booking hours with the academy and set them in `/admin/courts`
       (defaults to 6 AM – 12 AM midnight), and keep `openingHours` in `src/content/site.ts` in line with it.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CATALOGUE_REVISION, COURTS, RATE_CARD, SPORTS } from "../../scripts/lib/catalogue";
-import { courtDisplayName, hasMonthlyPlans, lowestHourlyBySport, MONTHLY_TERMS, monthlySavings, shortCourtName, tariffRows, type RateCardCourt } from "./pricing";
+import { courtDisplayName, hasMonthlyPlans, hourlyPricingLabel, lowestHourlyBySport, MONTHLY_TERMS, monthlySavings, multiHourRate, shortCourtName, tariffRows, type RateCardCourt } from "./pricing";
 
 const rupees = (paise: number | null) => (paise === null ? null : paise / 100);
 
@@ -184,5 +184,26 @@ describe("monthlySavings", () => {
 
   it("never reports a zero or negative saving", () => {
     expect(saved(plan(7_000, 21_000, 43_000, 84_000))).toEqual([null, null, null, null]);
+  });
+});
+
+describe("multi-hour pricing labels", () => {
+  it("finds the uniform per-hour rate of Badminton Court 1 (₹450/hour from 2 hours)", () => {
+    const row = tariffRows(catalogue).find((r) => r.courts.some((c) => c.slug === "badminton-court-1"))!;
+    expect(multiHourRate(row)).toBe(45_000);
+    expect(row.longerPrices.slice(0, 6).map(rupees)).toEqual([1_350, 1_800, 2_250, 2_700, 3_150, 3_600]);
+  });
+
+  it("has no uniform rate for courts without longer packages or with uneven ones", () => {
+    expect(multiHourRate({ price2h: 70_000, longerPrices: [] })).toBeNull();
+    expect(multiHourRate({ price2h: 90_000, longerPrices: [145_000] })).toBeNull();
+    expect(multiHourRate({ price2h: 90_000, longerPrices: [135_000, 180_000] })).toBe(45_000);
+  });
+
+  it("describes the applicable rate for the booking summary", () => {
+    expect(hourlyPricingLabel(50_000, 1)).toBe("₹500/hour");
+    expect(hourlyPricingLabel(90_000, 2)).toBe("₹450/hour × 2 hours");
+    expect(hourlyPricingLabel(135_000, 3)).toBe("₹450/hour × 3 hours");
+    expect(hourlyPricingLabel(200_000, 3)).toBe("Package price for 3 hours");
   });
 });

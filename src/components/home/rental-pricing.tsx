@@ -6,7 +6,7 @@ import { buttonClass } from "@/components/ui/button";
 import { mailHref, site, telHref } from "@/content/site";
 import { twoHourSaving } from "@/lib/booking/engine";
 import { formatMoney } from "@/lib/format";
-import { HOURLY_TERMS, MONTHLY_TERMS, monthlySavings, tariffRows, type TariffRow } from "@/lib/pricing";
+import { HOURLY_TERMS, MONTHLY_TERMS, monthlySavings, multiHourRate, tariffRows, type TariffRow } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import type { PublicCourt } from "@/server/queries/public";
 import { SectionHeading } from "./section-heading";
@@ -40,9 +40,22 @@ function RowLabel({ row }: { row: TariffRow }) {
   );
 }
 
-/** "3 hours ₹1,450" for each longer package of a row (none when the court has none). */
+/**
+ * Longer bookings: "3+ hours ₹450/hour" when every package is the same hourly rate, else
+ * "3 hours ₹1,450" for each longer package of a row (none when the court has none).
+ */
 function LongerPackages({ row, className }: { row: TariffRow; className?: string }) {
   if (!row.longerPrices.length) return null;
+  const rate = multiHourRate(row);
+  if (rate !== null) {
+    return (
+      <span className={cn("block text-[0.72rem] font-semibold text-muted", className)}>
+        <span className="block whitespace-nowrap">
+          3+ hours <span className="tabular text-ink">{formatMoney(rate)}/hour</span>
+        </span>
+      </span>
+    );
+  }
   return (
     <span className={cn("block text-[0.72rem] font-semibold text-muted", className)}>
       {row.longerPrices.map((p, i) => (

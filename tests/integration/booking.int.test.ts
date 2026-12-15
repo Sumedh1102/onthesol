@@ -7,7 +7,7 @@ import { addDays, todayInTz } from "@/lib/time";
 import { createBookingHold, expireStaleHolds, getAvailability, releaseHold } from "@/server/services/bookings";
 import { cancelBooking, createBlock, updateBookingHours, updateCourt } from "@/server/services/admin";
 import { checkoutSignature } from "@/server/payments/razorpay";
-import { reconcilePayments, recordCapture, recordFailure, startCheckout, verifyCheckout } from "@/server/payments/service";
+import { checkBookingPayment, reconcilePayments, recordCapture, recordFailure, releaseUnpaidHold, resumeCheckout, startCheckout, verifyCheckout } from "@/server/payments/service";
 import { fakePay } from "../fake-razorpay";
 import { CATALOGUE_SETTING, upgradeCatalogue } from "../../scripts/lib/setup";
 import { CATALOGUE_REVISION, COURTS, SPORTS } from "../../scripts/lib/catalogue";
@@ -149,13 +149,14 @@ describe("catalogue", () => {
       await db.update(courts).set({ price1h: 1 }).where(eq(courts.slug, "table-tennis-table-1"));
       await db.update(settings).set({ value: { revision: 2 } }).where(eq(settings.key, CATALOGUE_SETTING));
 
-      // Revision 3 changes Table Tennis; revision 4 only adds Badminton Court 1's 3-slot package.
-      expect(await upgradeCatalogue(db)).toMatch(/catalogue revision 4 \(rate-card prices for 2 courts\)/);
+      // Revision 3 changes Table Tennis; revisions 4 and 5 only set Badminton Court 1's longer packages.
+      expect(await upgradeCatalogue(db)).toMatch(/catalogue revision 5 \(rate-card prices for 2 courts\)/);
       const [sport] = await db.select().from(sports).where(eq(sports.slug, "table-tennis"));
       expect(sport!.tagline).toBe(SPORTS.find((s) => s.slug === "table-tennis")!.tagline);
       const [badminton] = await db.select().from(courts).where(eq(courts.slug, "badminton-court-1"));
       expect(badminton!.price1h).toBe(55_000); // the admin's edit is kept
-      expect(badminton!.longerPrices).toEqual([145_000]); // 3 slots = ₹1,450
+      // ₹450 per hour from 2 hours: 3 slots ₹1,350, 4 slots ₹1,800, … 24 slots ₹10,800.
+      expect(badminton!.longerPrices).toEqual(Array.from({ length: 22 }, (_, i) => (i + 3) * 45_000));
       const [table] = await db.select().from(courts).where(eq(courts.slug, "table-tennis-table-1"));
       expect([table!.price1h, table!.price2h]).toEqual(RATES["table-tennis-table-1"]);
     } finally {
@@ -530,6 +531,67 @@ describe("Razorpay payments", () => {
     await fetch(`${FAKE}/__test/fail-next-order`, { method: "POST" });
     const booking = await hold("basketball-court-1", 15 * H);
     await expectRejected(startCheckout(booking), "PAYMENT_FAILED");
+  });
+});
+
+describe("checkout closed or failed — the server asks Razorpay before releasing anything", () => {
+  it("customer closes checkout without paying: status 'unpaid', the hold is released, the slot is free", async () => {
+    const booking = await hold("badminton-court-1", 7 * H);
+    await startCheckout(booking);
+    expect(await checkBookingPayment(booking.code)).toMatchObject({ status: "PAYMENT_INITIATED", payment: "unpaid" });
+    expect(await releaseUnpaidHold(booking.code)).toEqual({ released: true, payment: "unpaid" });
+    expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0]!.status).toBe("EXPIRED");
+    expect(await slotState("badminton-court-1", 7 * H)).toBe("AVAILABLE");
+  });
+
+  it("payment succeeded but the browser callback never arrived: closing checkout confirms it instead of releasing", async () => {
+    const { booking } = await holdAndPay("badminton-court-1", 8 * H);
+    expect(await releaseUnpaidHold(booking.code)).toEqual({ released: false, payment: "paid" });
+    const [b] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
+    expect(b!.status).toBe("CONFIRMED");
+    expect(await slotState("badminton-court-1", 8 * H)).toBe("BOOKED");
+    // Asking again (or a late webhook) changes nothing and never charges twice.
+    expect(await checkBookingPayment(booking.code)).toMatchObject({ status: "CONFIRMED", payment: "paid" });
+    expect(await db.select().from(payments).where(eq(payments.bookingId, booking.id))).toHaveLength(1);
+  });
+
+  it("an authorized (not yet captured) payment is captured and confirmed by the status check", async () => {
+    const { booking } = await holdAndPay("badminton-court-1", 9 * H, 60, "authorized");
+    expect(await checkBookingPayment(booking.code)).toMatchObject({ status: "CONFIRMED", payment: "paid" });
+  });
+
+  it("a payment still processing (e.g. UPI awaiting approval) keeps the hold and isn't released", async () => {
+    const booking = await hold("badminton-court-1", 10 * H);
+    const checkout = await startCheckout(booking);
+    await fakePay(FAKE, checkout.orderId, "created");
+    expect(await checkBookingPayment(booking.code)).toMatchObject({ status: "PAYMENT_INITIATED", payment: "processing" });
+    expect(await releaseUnpaidHold(booking.code)).toEqual({ released: false, payment: "processing" });
+    expect(await slotState("badminton-court-1", 10 * H)).toBe("HELD");
+  });
+
+  it("failed UPI/card attempts: unpaid, the customer can retry on the same order and then pay", async () => {
+    const booking = await hold("badminton-court-1", 11 * H);
+    const checkout = await startCheckout(booking);
+    await fakePay(FAKE, checkout.orderId, "failed");
+    await recordFailure(checkout.orderId, "BAD_REQUEST_ERROR/card_declined: Your card was declined.");
+    expect(await checkBookingPayment(booking.code)).toMatchObject({ payment: "unpaid" });
+    // Retry: same order (no second order, no second payment row), then a successful payment.
+    const again = await resumeCheckout(booking.code);
+    expect(again.orderId).toBe(checkout.orderId);
+    expect(again.amount).toBe(booking.total);
+    await fakePay(FAKE, again.orderId, "captured");
+    expect(await checkBookingPayment(booking.code)).toMatchObject({ status: "CONFIRMED", payment: "paid" });
+    expect(await db.select().from(payments).where(eq(payments.bookingId, booking.id))).toHaveLength(1);
+    // A paid booking can't be paid again.
+    await expectRejected(resumeCheckout(booking.code), "CONFLICT");
+  });
+
+  it("an expired or released booking reports 'ended' and is never released twice", async () => {
+    const booking = await hold("badminton-court-1", 12 * H);
+    await startCheckout(booking);
+    await releaseHold(booking.code);
+    expect(await checkBookingPayment(booking.code)).toMatchObject({ status: "EXPIRED", payment: "ended" });
+    expect(await releaseUnpaidHold(booking.code)).toEqual({ released: false, payment: "ended" });
   });
 });
 

@@ -1,9 +1,9 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, Check, Clock3, Info, Lock, RotateCcw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, Clock3, Info, Lock, RefreshCw, RotateCcw, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { Alert, Field, Input, Textarea } from "@/components/ui/field";
 import { Button, buttonClass, Spinner } from "@/components/ui/button";
@@ -11,8 +11,11 @@ import { PICKLEBALL_NOTICE } from "@/content/sports";
 import { slotLabel } from "@/lib/booking/rules";
 import { formatDate, formatDuration, formatMinutes, formatMoney, formatPeriod, formatTimeRange } from "@/lib/format";
 import { formatPercent } from "@/lib/offers";
+import { describeRazorpayFailure, failureRecord, PAYMENT_NOTICES, type PaymentNotice } from "@/lib/payment-messages";
+import { hourlyPricingLabel } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { api, ApiError } from "./api";
+import { NoticeAlert } from "./payment-notice";
 import { openRazorpay, type CheckoutParams, type RazorpaySuccess } from "./razorpay-checkout";
 
 export type CheckoutSelection = {
@@ -46,7 +49,9 @@ export type CheckoutSelection = {
 /** The server's own breakdown of what is charged (never the browser's numbers). */
 type Amounts = { subtotal: number; discount: number; amount: number; offer: { name: string; discountBps: number } | null };
 type Session = Amounts & { code: string; token: string; receiptUrl: string; holdExpiresAt: string | null; checkout: CheckoutParams };
-type Step = "details" | "review" | "verifying" | "notPaid" | "expired" | "error";
+type Step = "details" | "review" | "verifying" | "checking" | "notPaid" | "pending" | "expired" | "error";
+/** The server's answer after asking Razorpay (see checkBookingPayment in server/payments/service.ts). */
+type PaymentStatus = { status: string; payment: "paid" | "processing" | "unpaid" | "ended" | "unknown"; holdExpiresAt: string | null; receiptUrl: string };
 type Customer = { name: string; email: string; phone: string; notes: string };
 type Errors = Partial<Record<keyof Customer, string>>;
 
@@ -98,6 +103,7 @@ function SummaryRows({ s, amounts }: { s: CheckoutSelection; amounts: Amounts })
           ["End time", formatMinutes(s.startMinute + s.duration)],
           ["Number of slots", slotLabel(s.slots)],
           ["Total duration", formatDuration(s.duration)],
+          ["Pricing", hourlyPricingLabel(amounts.subtotal, s.slots)],
         ]) as [string, string][]),
   ];
   return (
@@ -158,7 +164,10 @@ export function CheckoutDialog({
   const [problem, setProblem] = useState<{ message: string; slotLost?: boolean } | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [razorpayOpen, setRazorpayOpen] = useState(false);
-  const [lastFailure, setLastFailure] = useState<string | null>(null);
+  /** What the customer is told about the last payment attempt. */
+  const [notice, setNotice] = useState<PaymentNotice | null>(null);
+  /** The last failed try inside the open Razorpay window (Checkout lets the customer retry there). */
+  const lastFailure = useRef<PaymentNotice | null>(null);
   const secondsLeft = useCountdown(session?.holdExpiresAt ?? null);
 
   // A fresh selection starts a fresh checkout (customer details are kept for convenience).
@@ -167,7 +176,8 @@ export function CheckoutDialog({
     setStep("details");
     setProblem(null);
     setSession(null);
-    setLastFailure(null);
+    setNotice(null);
+    lastFailure.current = null;
     setBusy(false);
   }, [open, selection?.type, selection?.courtId, selection?.date, selection?.months, selection?.startMinute, selection?.duration]);
 
@@ -186,8 +196,9 @@ export function CheckoutDialog({
   };
 
   const close = () => {
-    if (busy || step === "verifying") return;
-    // Free a held slot the customer walked away from (never after a payment that may have gone through).
+    if (busy || step === "verifying" || step === "checking") return;
+    // Free a held slot the customer walked away from. The server releases it only if Razorpay has
+    // no successful or in-progress payment for it, so a payment that went through is never lost.
     if (session && (step === "notPaid" || step === "review")) {
       void release().then(onReleased);
     }
@@ -195,8 +206,46 @@ export function CheckoutDialog({
     onClose();
   };
 
+  /**
+   * Asks the server where the payment stands (it checks with Razorpay, and confirms a payment
+   * whose browser callback was lost). `unpaidNotice` is what to say if nothing was paid.
+   */
+  const checkPayment = async (s: Session, unpaidNotice: PaymentNotice) => {
+    setStep("checking");
+    setProblem(null);
+    try {
+      const r = await api<PaymentStatus>(`/api/bookings/${s.code}/payment-status?t=${encodeURIComponent(s.token)}`, { method: "POST" });
+      if (r.payment === "paid") {
+        router.push(r.receiptUrl);
+        return;
+      }
+      if (r.payment === "processing") {
+        setNotice(PAYMENT_NOTICES.pending);
+        setStep("pending");
+        return;
+      }
+      if (r.payment === "unknown") {
+        setNotice(PAYMENT_NOTICES.network);
+        setStep("error");
+        return;
+      }
+      if (r.payment === "ended" || !r.holdExpiresAt || new Date(r.holdExpiresAt).getTime() <= Date.now()) {
+        setStep("expired");
+        return;
+      }
+      setSession({ ...s, holdExpiresAt: r.holdExpiresAt });
+      setNotice(unpaidNotice);
+      setStep("notPaid");
+    } catch (err) {
+      setNotice(err instanceof ApiError && err.status !== 0 ? { ...PAYMENT_NOTICES.verification, detail: err.message } : PAYMENT_NOTICES.network);
+      setStep("error");
+    }
+  };
+
   const launch = async (params: CheckoutParams, s: Session) => {
     setRazorpayOpen(true);
+    setNotice(null);
+    lastFailure.current = null;
     try {
       await openRazorpay(params, {
         onSuccess: (r) => {
@@ -205,16 +254,17 @@ export function CheckoutDialog({
         },
         onDismiss: () => {
           setRazorpayOpen(false);
-          setStep("notPaid");
+          // Closing the window doesn't prove the payment failed: check with the server first.
+          void checkPayment(s, lastFailure.current ?? PAYMENT_NOTICES.cancelled);
         },
-        onFailure: (reason) => {
-          setLastFailure(reason);
-          void api("/api/payments/failed", { method: "POST", body: { code: s.code, token: s.token, orderId: params.orderId, reason: reason.slice(0, 300) } }).catch(() => {});
+        onFailure: (error) => {
+          lastFailure.current = describeRazorpayFailure(error);
+          void api("/api/payments/failed", { method: "POST", body: { code: s.code, token: s.token, orderId: params.orderId, reason: failureRecord(error) } }).catch(() => {});
         },
       });
     } catch (err) {
       setRazorpayOpen(false);
-      setProblem({ message: err instanceof Error ? err.message : "Couldn't open the payment window." });
+      setNotice({ ...PAYMENT_NOTICES.network, detail: err instanceof Error ? err.message : "Couldn't open the payment window." });
       setStep("notPaid");
     }
   };
@@ -222,10 +272,11 @@ export function CheckoutDialog({
   const verify = async (r: RazorpaySuccess, s: Session) => {
     setStep("verifying");
     try {
+      // Pending (not yet captured) payments land on the status page, which keeps checking.
       const result = await api<{ status: string; receiptUrl: string }>("/api/payments/verify", { method: "POST", body: { code: s.code, token: s.token, ...r } });
       router.push(result.receiptUrl);
     } catch (err) {
-      setProblem({ message: err instanceof ApiError ? err.message : "We couldn't confirm the payment yet." });
+      setNotice(err instanceof ApiError && err.status !== 0 ? { ...PAYMENT_NOTICES.verification, detail: err.message } : PAYMENT_NOTICES.network);
       setStep("error");
     }
   };
@@ -294,12 +345,32 @@ export function CheckoutDialog({
     } catch (err) {
       setBusy(false);
       if (err instanceof ApiError && err.status === 410) setStep("expired");
+      else if (err instanceof ApiError && err.status === 409) void checkPayment(session, PAYMENT_NOTICES.failed);
       else setProblem({ message: err instanceof Error ? err.message : "Couldn't reopen the payment window." });
     }
   };
 
-  const chooseAnother = () => {
-    void release().then(onReleased);
+  /** Gives up the held slot, unless Razorpay reports a payment for it after all. */
+  const chooseAnother = async () => {
+    if (!session) return onClose();
+    setBusy(true);
+    try {
+      const r = await api<{ released: boolean; payment: PaymentStatus["payment"]; receiptUrl: string }>(
+        `/api/bookings/${session.code}/release?t=${encodeURIComponent(session.token)}`,
+        { method: "POST" },
+      );
+      setBusy(false);
+      if (r.payment === "paid") return router.push(r.receiptUrl);
+      if (r.payment === "processing") {
+        setNotice(PAYMENT_NOTICES.pending);
+        setStep("pending");
+        return;
+      }
+    } catch {
+      // The hold runs out by itself; nothing more to do here.
+      setBusy(false);
+    }
+    onReleased();
     onClose();
   };
 
@@ -309,16 +380,18 @@ export function CheckoutDialog({
     details: "Your details",
     review: "Review booking",
     verifying: "Confirming payment",
+    checking: "Checking payment status",
     notPaid: "Payment not completed",
+    pending: "Payment processing",
     expired: "Slot released",
-    error: "Payment check pending",
+    error: "Payment status not confirmed",
   };
 
   return (
     <Dialog
       open={open && !razorpayOpen}
       onClose={close}
-      dismissible={!busy && step !== "verifying"}
+      dismissible={!busy && step !== "verifying" && step !== "checking"}
       title={titles[step]}
       description={
         <ol className="mt-1 flex items-center gap-2" aria-label="Checkout progress">
@@ -373,12 +446,21 @@ export function CheckoutDialog({
           </div>
         ) : step === "notPaid" ? (
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
-            <Button variant="outline" size="lg" onClick={chooseAnother} disabled={busy}>
+            <Button variant="outline" size="lg" onClick={() => void chooseAnother()} disabled={busy}>
               Choose another slot
             </Button>
             <Button size="lg" onClick={retry} disabled={busy}>
               {busy ? <Spinner /> : <RotateCcw className="size-4" />} Try payment again
             </Button>
+          </div>
+        ) : step === "pending" && session ? (
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
+            <Button variant="outline" size="lg" onClick={() => void checkPayment(session, PAYMENT_NOTICES.failed)} disabled={busy}>
+              <RefreshCw className="size-4" /> Check again
+            </Button>
+            <Link href={session.receiptUrl} className={buttonClass({ variant: "dark", size: "lg" })}>
+              View booking status
+            </Link>
           </div>
         ) : step === "expired" ? (
           <div className="flex justify-end">
@@ -387,7 +469,10 @@ export function CheckoutDialog({
             </Button>
           </div>
         ) : step === "error" && session ? (
-          <div className="flex justify-end">
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
+            <Button variant="outline" size="lg" onClick={() => void checkPayment(session, PAYMENT_NOTICES.failed)} disabled={busy}>
+              <RefreshCw className="size-4" /> Check payment status
+            </Button>
             <Link href={session.receiptUrl} className={buttonClass({ variant: "dark", size: "lg" })}>
               View booking status
             </Link>
@@ -486,10 +571,6 @@ export function CheckoutDialog({
             By paying you agree to the{" "}
             <Link href="/terms" target="_blank" className="underline underline-offset-2 hover:text-ink">
               terms
-            </Link>{" "}
-            and the{" "}
-            <Link href="/cancellation-policy" target="_blank" className="underline underline-offset-2 hover:text-ink">
-              cancellation &amp; refund policy
             </Link>
             .
           </p>
@@ -504,39 +585,76 @@ export function CheckoutDialog({
         </div>
       ) : null}
 
+      {step === "checking" ? (
+        <div role="status" className="flex flex-col items-center gap-4 py-8 text-center">
+          <Spinner className="size-8 text-sun" />
+          <p className="font-semibold">Checking your payment status with Razorpay…</p>
+          <p className="max-w-sm text-sm text-muted">This takes a few seconds. Please don&apos;t pay again in the meantime.</p>
+        </div>
+      ) : null}
+
       {step === "notPaid" ? (
         <div className="space-y-4">
-          <Alert tone="warning" title="Your booking isn't confirmed yet">
-            {lastFailure ? `Last attempt: ${lastFailure} ` : "The payment window was closed before the payment completed. "}
-            No booking is made unless the payment succeeds.
-          </Alert>
+          <NoticeAlert notice={notice ?? PAYMENT_NOTICES.cancelled} />
           {problem ? <Alert tone="danger">{problem.message}</Alert> : null}
           {mmss ? (
             <p className="flex items-center gap-2 text-sm text-muted">
               <Clock3 aria-hidden className="size-4" />
               <span>
-                Slot held for <span className="tabular font-semibold text-ink">{mmss}</span> more.
+                Slot held for <span className="tabular font-semibold text-ink">{mmss}</span> more. No booking is made unless a payment succeeds.
               </span>
             </p>
           ) : null}
+          <SummaryRows s={selection} amounts={amounts} />
+          {session ? (
+            <p className="text-sm text-muted">
+              <Link href={session.receiptUrl} className="font-semibold underline underline-offset-2 hover:text-ink">
+                View booking status
+              </Link>{" "}
+              · reference <span className="tabular font-semibold text-ink">{session.code}</span>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {step === "pending" ? (
+        <div className="space-y-4">
+          <NoticeAlert notice={notice ?? PAYMENT_NOTICES.pending} />
+          <p className="text-sm text-muted">
+            Your slot stays held while Razorpay finishes the transaction. The booking status page updates by itself and shows the booking as confirmed once the payment is verified.
+          </p>
           <SummaryRows s={selection} amounts={amounts} />
         </div>
       ) : null}
 
       {step === "expired" ? (
-        <Alert tone="warning" title="The payment window ran out">
-          We held the slot for {holdMinutes} minutes and it has now been released. You haven't been charged for a confirmed booking — if money left your account, it's refunded automatically.
+        <Alert tone="warning" title={PAYMENT_NOTICES.expired.title}>
+          {PAYMENT_NOTICES.expired.message} Your booking hasn&apos;t been confirmed.
+          {session ? (
+            <>
+              {" "}
+              If money was deducted from your account,{" "}
+              <Link href={session.receiptUrl} className="font-semibold underline underline-offset-2">
+                check your booking status
+              </Link>{" "}
+              or contact us with reference <span className="tabular font-semibold">{session.code}</span>.
+            </>
+          ) : null}
         </Alert>
       ) : null}
 
       {step === "error" ? (
         <div className="space-y-4">
-          <div className="flex gap-3">
-            <AlertTriangle aria-hidden className="mt-0.5 size-5 shrink-0 text-warning" />
-            <p className="text-sm">
-              {problem?.message} If the payment went through, your booking is confirmed automatically once Razorpay reports it — check its status below. Otherwise you'll be refunded automatically.
+          <NoticeAlert notice={notice ?? PAYMENT_NOTICES.verification} />
+          <p className="flex gap-2.5 text-sm text-muted">
+            <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+            <span>Please don&apos;t pay again until the status is confirmed. If your payment went through, the booking is confirmed automatically once Razorpay reports it.</span>
+          </p>
+          {session ? (
+            <p className="text-sm text-muted">
+              Booking reference <span className="tabular font-semibold text-ink">{session.code}</span>
             </p>
-          </div>
+          ) : null}
         </div>
       ) : null}
     </Dialog>

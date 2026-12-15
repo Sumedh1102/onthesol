@@ -208,13 +208,13 @@ describe("server-side permissions (direct action calls)", () => {
           monthlyPrice3m: String((court.monthlyPrice3m ?? 1_800_000) / 100),
           monthlyPrice6m: String((court.monthlyPrice6m ?? 3_600_000) / 100),
           monthlyPrice12m: String((court.monthlyPrice12m ?? 7_200_000) / 100),
-          // Longer-booking packages, as the court form sends them (3 slots = ₹1,450 → ₹1,500).
-          ...Object.fromEntries(court.longerPrices.map((p, i) => [`price${i + 3}h`, String(p / 100 + 50)])),
+          // Longer-booking packages, as the court form sends them (3 slots = ₹1,350 → ₹1,400; 4 slots ₹1,700).
+          price3h: String(court.longerPrices[0]! / 100 + 50),
           price4h: "1700",
         }),
       );
       expect(result.ok).toBe(true);
-      expect((await courtRow()).longerPrices).toEqual([...court.longerPrices.map((p) => p + 5_000), 170_000]);
+      expect((await courtRow()).longerPrices).toEqual([court.longerPrices[0]! + 5_000, 170_000]);
       // A longer package can't cost less than a shorter one, and packages can't skip a length.
       const cheaper = await actions.updateCourtAction(null, form({ courtId: court.id, description: "", surface: "", status: "ACTIVE", price1h: "500", price2h: "900", price3h: "800", monthlyPrice1m: "", monthlyPrice3m: "", monthlyPrice6m: "", monthlyPrice12m: "" }));
       expect(cheaper).toMatchObject({ ok: false, fieldErrors: { price3h: [expect.stringContaining("2-slot")] } });

@@ -8,7 +8,6 @@ import { SocialLinks } from "./social-links";
 const POLICIES = [
   { href: "/terms", label: "Terms & conditions" },
   { href: "/privacy", label: "Privacy policy" },
-  { href: "/cancellation-policy", label: "Cancellation & refund policy" },
 ];
 
 const linkClass = "text-white/80 transition-colors hover:text-neon";

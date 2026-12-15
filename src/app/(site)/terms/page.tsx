@@ -10,15 +10,14 @@ export default function TermsPage() {
       <section>
         <h2>About these terms</h2>
         <p>
-          These terms apply to court bookings made on this website, operated by {site.legalName} (&ldquo;{site.name}&rdquo;). By making a booking you agree to them and to our{" "}
-          <a href="/cancellation-policy" className="underline underline-offset-2">payments, cancellations &amp; refunds policy</a>.
+          These terms apply to court bookings made on this website, operated by {site.legalName} (&ldquo;{site.name}&rdquo;). By making a booking you agree to them.
         </p>
       </section>
       <section>
         <h2>Bookings</h2>
         <ul>
-          <li>Courts can be booked online for one or two hours, starting on the hour, within the online booking hours shown on the booking page.</li>
-          <li>The price of a booking is the court&apos;s published one-hour or two-hour rental price, shown before you pay. The two-hour price is a package price for two consecutive hours.</li>
+          <li>Courts can be booked online for one or more consecutive hours, starting on the hour, within the online booking hours shown on the booking page.</li>
+          <li>The price of a booking is the court&apos;s published rental price for the number of hours booked, shown before you pay. Multi-hour prices are package prices for consecutive hours.</li>
           <li>Pickleball rentals include paddles. Balls need to be purchased separately.</li>
           <li>Monthly and long-term rental plans (1, 3, 6 or 12 months) reserve the same one-hour slot every Monday to Saturday for whole calendar months, starting on the 1st of a month. They are booked and paid online; booking for a month opens 3 days before it begins.</li>
           <li>Timings and availability are subject to change. Advance booking is recommended.</li>

@@ -72,19 +72,19 @@ afterAll(async () => {
 });
 
 describe("flexible slot bookings — cumulative prices computed by the server", () => {
-  it("1 slot ₹500, 2 slots ₹900, 3 slots ₹1,450 on Badminton Court 1 (never added together)", async () => {
+  it("1 slot ₹500, 2 slots ₹900, 3 slots ₹1,350 on Badminton Court 1 (₹450/hour from 2 hours)", async () => {
     const one = await hold("badminton-court-1", 7 * H, 1);
     const two = await hold("badminton-court-1", 9 * H, 2);
     const three = await hold("badminton-court-1", 12 * H, 3);
-    expect([one.total, two.total, three.total]).toEqual([50_000, 90_000, 145_000]);
+    expect([one.total, two.total, three.total]).toEqual([50_000, 90_000, 135_000]);
     expect([one.endMinute, two.endMinute, three.endMinute]).toEqual([8 * H, 11 * H, 15 * H]);
     const rows = await db.select({ code: bookings.code, slotCount: bookings.slotCount, subtotal: bookings.subtotal, discount: bookings.discount, total: bookings.total }).from(bookings);
-    expect(rows.find((r) => r.code === three.code)).toMatchObject({ slotCount: 3, subtotal: 145_000, discount: 0, total: 145_000 });
+    expect(rows.find((r) => r.code === three.code)).toMatchObject({ slotCount: 3, subtotal: 135_000, discount: 0, total: 135_000 });
   });
 
-  it("longer bookings without their own package cost the cheapest combination of configured packages", async () => {
-    expect((await hold("badminton-court-1", 6 * H, 4)).total).toBe(180_000); // 2 + 2
-    expect((await hold("badminton-court-1", 12 * H, 5)).total).toBe(230_000); // 3+2 = 2350, 2+2+1 = 2300
+  it("longer bookings: ₹450/hour on Badminton Court 1, the cheapest package combination elsewhere", async () => {
+    expect((await hold("badminton-court-1", 6 * H, 4)).total).toBe(180_000); // 4 × ₹450
+    expect((await hold("badminton-court-1", 12 * H, 5)).total).toBe(225_000); // 5 × ₹450
     expect((await hold("badminton-court-2", 6 * H, 3)).total).toBe(110_000); // ₹700 + ₹400
     expect((await hold("basketball-court-1", 6 * H, 18)).total).toBe(9 * 130_000); // the whole day
   });
@@ -177,10 +177,10 @@ describe("offers — admin validation", () => {
 });
 
 describe("offers — applied by the server to the booking date", () => {
-  it("3 slots ₹1,450 with Summer Special 20%: −₹290, ₹1,160 charged and stored", async () => {
+  it("3 slots ₹1,350 with Summer Special 20%: −₹270, ₹1,080 charged and stored", async () => {
     const offer = await createOffer(offerInput(), ACTOR);
     const b = await hold("badminton-court-1", 9 * H, 3);
-    expect(b).toMatchObject({ subtotal: 145_000, discount: 29_000, total: 116_000, offerId: offer.id, offerName: "Summer Special", offerDiscountBps: 2000, slotCount: 3 });
+    expect(b).toMatchObject({ subtotal: 135_000, discount: 27_000, total: 108_000, offerId: offer.id, offerName: "Summer Special", offerDiscountBps: 2000, slotCount: 3 });
     // The availability the booking page reads names the same offer.
     const a = await getAvailability({ date: DAY, duration: 3 * H, courtSlug: "badminton-court-1" });
     expect(a.courts[0]!.offer).toEqual({ id: offer.id, name: "Summer Special", discountBps: 2000 });
@@ -235,7 +235,7 @@ describe("offers — applied by the server to the booking date", () => {
     await createOffer(offerInput({ name: "Badminton 25", scope: "SPORT", sportId: badminton.sportId, discountBps: 2500 }), ACTOR);
     await createOffer(offerInput({ name: "Court 1 15", scope: "COURT", courtId: badminton.id, discountBps: 1500 }), ACTOR);
     const b = await hold("badminton-court-1", 9 * H, 3);
-    expect(b).toMatchObject({ offerName: "Badminton 25", subtotal: 145_000, discount: 36_250, total: 108_750 });
+    expect(b).toMatchObject({ offerName: "Badminton 25", subtotal: 135_000, discount: 33_750, total: 101_250 });
     expect((await hold("pickleball-court-1", 9 * H)).offerName).toBe("Everything 10");
   });
 
@@ -262,19 +262,19 @@ describe("payment — Razorpay receives and verifies the discounted amount", () 
   it("creates the order for the final amount, verifies it and confirms the booking at that price", async () => {
     await createOffer(offerInput(), ACTOR);
     const booking = await hold("badminton-court-1", 18 * H, 3);
-    expect(booking.total).toBe(116_000);
+    expect(booking.total).toBe(108_000);
     const checkout = await startCheckout(booking);
-    expect(checkout.amount).toBe(116_000);
+    expect(checkout.amount).toBe(108_000);
     const state = (await (await fetch(`${FAKE}/__test/state`)).json()) as { orders: { id: string; amount: number }[] };
-    expect(state.orders.find((o) => o.id === checkout.orderId)!.amount).toBe(116_000);
+    expect(state.orders.find((o) => o.id === checkout.orderId)!.amount).toBe(108_000);
 
     const paid = await fakePay(FAKE, checkout.orderId, "captured");
     const result = await verifyCheckout({ code: booking.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature });
     expect(result.status).toBe("CONFIRMED");
     const [p] = await db.select().from(payments).where(eq(payments.bookingId, booking.id));
-    expect(p).toMatchObject({ status: "PAID", amount: 116_000 });
+    expect(p).toMatchObject({ status: "PAID", amount: 108_000 });
     const [b] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
-    expect(b).toMatchObject({ status: "CONFIRMED", subtotal: 145_000, discount: 29_000, total: 116_000, slotCount: 3, offerName: "Summer Special" });
+    expect(b).toMatchObject({ status: "CONFIRMED", subtotal: 135_000, discount: 27_000, total: 108_000, slotCount: 3, offerName: "Summer Special" });
     const s = await states("badminton-court-1");
     expect([s.get(18 * H), s.get(19 * H), s.get(20 * H), s.get(21 * H)]).toEqual(["BOOKED", "BOOKED", "BOOKED", "AVAILABLE"]);
   });

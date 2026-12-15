@@ -49,24 +49,30 @@ describe("priceForDuration — exact rate-card prices (paise)", () => {
 describe("priceForSlots — cumulative package prices for any number of slots", () => {
   const badminton1 = () => court("badminton-court-1");
 
-  it("charges the configured cumulative price for 1, 2 and 3 slots — never adds them up", () => {
-    expect(priceForSlots(badminton1(), 1)).toBe(50_000); // ₹500
-    expect(priceForSlots(badminton1(), 2)).toBe(90_000); // ₹900, not ₹500 + ₹900
-    expect(priceForSlots(badminton1(), 3)).toBe(145_000); // ₹1,450, not ₹500 + ₹900 + …
-    expect(priceForDuration(badminton1(), 180)).toBe(145_000);
-    expect(rateTiers(badminton1())).toEqual([50_000, 90_000, 145_000]);
+  it("Badminton Court 1: ₹500 for exactly 1 hour, ₹450 per hour for 2 hours or more", () => {
+    // The requested rate card: 1 h ₹500, then hours × ₹450.
+    const expected = [50_000, 90_000, 135_000, 180_000, 225_000, 270_000, 315_000, 360_000];
+    expect(expected.map((_, i) => priceForSlots(badminton1(), i + 1))).toEqual(expected);
+    for (let n = 2; n <= 24; n++) expect(priceForSlots(badminton1(), n)).toBe(n * 45_000);
+    expect(priceForDuration(badminton1(), 180)).toBe(135_000);
+    expect(rateTiers(badminton1()).slice(0, 4)).toEqual([50_000, 90_000, 135_000, 180_000]);
     expect(hasConfiguredPrice(badminton1(), 3)).toBe(true);
-    expect(hasConfiguredPrice(badminton1(), 4)).toBe(false);
+    expect(hasConfiguredPrice(badminton1(), 24)).toBe(true);
   });
 
-  it("prices lengths without their own package as the cheapest combination of configured packages", () => {
-    // Badminton Court 1: 4 slots = 2 + 2 (₹1,800); 5 = 4 + 1 (₹2,300); 6 = 2+2+2 or 3+3 (₹2,700 vs ₹2,900).
-    expect(priceForSlots(badminton1(), 4)).toBe(180_000);
-    expect(priceForSlots(badminton1(), 5)).toBe(230_000);
-    expect(priceForSlots(badminton1(), 6)).toBe(270_000);
+  it("adding or removing an hour moves the price by the per-hour rate (₹500 → ₹900 → ₹1,350 → ₹900)", () => {
+    const steps = [1, 2, 3, 2].map((n) => priceForSlots(badminton1(), n));
+    expect(steps).toEqual([50_000, 90_000, 135_000, 90_000]);
+  });
+
+  it("leaves the other courts' prices alone; lengths without a package use the cheapest combination", () => {
     // Courts with only 1 h / 2 h packages: 3 slots = 2 + 1.
     expect(priceForSlots(court("badminton-court-2"), 3)).toBe(110_000);
     expect(priceForSlots(court("basketball-court-1"), 4)).toBe(260_000);
+    expect(priceForSlots(court("table-tennis-table-1"), 2)).toBe(70_000);
+    for (const c of courts.filter((c) => c.slug !== "badminton-court-1")) expect(c.longerPrices).toEqual([]);
+    // A partial package list: 5 slots = 2 + 2 + 1 (₹2,300) beats 3 + 2 (₹2,350).
+    expect(priceForSlots({ price1h: 50_000, price2h: 90_000, longerPrices: [145_000] }, 5)).toBe(230_000);
   });
 
   it("uses newly configured packages as soon as they exist (scalable tiers)", () => {
