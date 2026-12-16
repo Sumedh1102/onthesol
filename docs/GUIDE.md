@@ -1,6 +1,6 @@
-# SmashPoint (On The Sol Sports Academy) — Complete Working Guide
+# On The Sol Sports Academy — Complete Working Guide
 
-A step-by-step walkthrough of the project: what it is, how to run it, how a customer books a court, how the admin runs the facility, how payments work, and how to deploy it. Every screenshot was captured from this project running locally (demo data, Razorpay **test stand-in**, no real money).
+A step-by-step walkthrough of the project: what it is, how to run it, how a customer books a court, how the admin runs the facility, how payments work, and how to deploy it. Every screenshot was captured from this project running locally (test data, a Razorpay **test stand-in**, no real money). The repository and package keep their original technical name, `smashpoint`.
 
 ---
 
@@ -22,10 +22,10 @@ A step-by-step walkthrough of the project: what it is, how to run it, how a cust
 
 ## 1. What the project is
 
-A court-booking website for a multi-sport academy (badminton, pickleball, basketball).
+A court-booking website for a multi-sport academy: Badminton, Pickleball, Basketball and Table Tennis (sports come from the database, so more can be added).
 
-- **Customers** pick a sport, court, date, duration (1 or 2 hours) and time slot, pay online with Razorpay, and get a confirmation page. No account needed.
-- **Admin** (one login, no public sign-up) sees bookings, blocks courts for maintenance, edits prices and booking hours, cancels/refunds, and views payments.
+- **Customers** pick a sport, court and date, then click any run of consecutive one-hour slots between **6:00 AM and 12:00 AM (midnight)** — or take a 1, 3, 6 or 12-month plan — pay online with Razorpay, and get a confirmation page. No account needed.
+- **Staff** (Administrators and Supervisors, no public sign-up) manage bookings, block courts, edit prices and booking hours, run offers, view payments, manage staff and read the activity log.
 - **Money** is stored as integer paise; dates are `YYYY-MM-DD` in Asia/Kolkata.
 
 ---
@@ -35,7 +35,7 @@ A court-booking website for a multi-sport academy (badminton, pickleball, basket
 | Layer | Technology |
 | --- | --- |
 | Framework | Next.js 16 (App Router), React 19, TypeScript |
-| Styling | Tailwind CSS v4 (black/white theme, neon `#B7FF00` accent) |
+| Styling | Tailwind CSS v4 (forest green, sun orange and warm cream) |
 | Database | PostgreSQL 14+ (needs `btree_gist`) via Drizzle ORM + `pg` |
 | Payments | Razorpay (orders, Checkout, webhooks, refunds) |
 | Email | Optional, via Resend |
@@ -43,8 +43,8 @@ A court-booking website for a multi-sport academy (badminton, pickleball, basket
 
 ```
 src/
-  app/(site)/        public pages: home, booking/[code], policies
-  app/admin/         login + panel (overview, bookings, courts, payments, account)
+  app/(site)/        public pages: home, book/[sport], booking/[code], privacy, terms
+  app/admin/         login + panel (overview, bookings, courts, offers, payments, staff, activity, account)
   app/api/           availability, bookings, payments, cron, health
   components/        home sections, BookingWizard, forms
   lib/               pure shared logic: booking rules/engine, pricing, formatting
@@ -91,7 +91,7 @@ Edit the key values:
 | `DATABASE_URL` | `postgres://smashpoint:smashpoint@localhost:5432/smashpoint` (default) |
 | `AUTH_SECRET` | A random string of 32+ characters (`openssl rand -base64 32`) |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Your first admin (password ≥ 12 characters) |
-| `SEED_DEMO_DATA` | `true` to load the 5 demo courts and a demo admin (optional) |
+| `SEED_DEMO_DATA` | `true` to load the demo facility (catalogue courts and a demo admin; optional) |
 | `RAZORPAY_KEY_ID` / `_KEY_SECRET` / `_WEBHOOK_SECRET` | Test keys (`rzp_test_…`). Leave blank and the site runs but online booking is switched off |
 | `CRON_SECRET` | `openssl rand -hex 24` (protects the scheduled-jobs endpoint) |
 
@@ -106,11 +106,11 @@ Expected output:
 ```
 ⏳ Applying migrations…
 ✅ Database schema is up to date
-🌱 Loading the demo facility (5 courts, demo admin; no bookings)…
+🌱 Loading the demo facility (catalogue courts, demo admin; no bookings)…
 ✅ Demo ready. Admin: admin@example.com / onthesol@123
 ```
 
-On a real (non-demo) database this applies migrations, creates the five courts with the rate card, and creates the admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD`.
+On a real (non-demo) database this applies migrations, creates the courts and table with the rate card (Pickleball Court 2 as *coming soon*), and creates the admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD`.
 
 ### Step 5 — Start the dev server
 
@@ -120,7 +120,7 @@ npm run dev
 
 Open <http://localhost:3000>. The admin is at <http://localhost:3000/admin/login>.
 
-![Home page hero](guide-images/01-home-hero.png)
+![Home page](user-guide-images/u01-home.png)
 
 > **Checks before pushing code:** `npm run typecheck && npm test && npm run build`.
 
@@ -128,127 +128,100 @@ Open <http://localhost:3000>. The admin is at <http://localhost:3000/admin/login
 
 ## 4. The public website tour
 
-The home page (`/`) is one long page; the top navigation jumps between sections. Availability is read live from the database on every request.
+The home page (`/`) is one long page; the white top navigation jumps between sections. Availability is read live from the database on every request. Each sport also has its own booking page, `/book/<sport>`.
 
 ### 4.1 Hero
-Full-height hero with the three sports and a **Book a Court** button (top right) that jumps to the booking flow.
+"Sol To Success!" with **Book a Court** (top right and in the hero) and **View Courts**, plus a feature strip (online booking, live availability 6 AM – midnight, multiple sports, hourly or monthly).
 
 ### 4.2 Sports
-One row per sport. Each has a **Book … now** button that pre-selects that sport in the booking flow (`/?sport=pickleball#book`).
+One card per sport, each linking to that sport's booking page.
 
-![Sports section](guide-images/02-sports.png)
+![Sports](user-guide-images/u02-sports.png)
 
 ### 4.3 Courts
-Five court cards (Badminton 1 & 2, Pickleball 1 & 2, Basketball 1) with surface, live availability and price. A card's **Book** button pre-selects that court.
+A card per court with surface, live availability and prices. A *coming soon* court (Pickleball Court 2) is shown with a badge but can't be booked.
 
-![Courts section](guide-images/03-courts.png)
+![Courts](user-guide-images/u03-courts.png)
 
-### 4.4 Court rental rates
-The full rate card read from the database: 1 hour, 2 hours (a package price, not double) and monthly plans of 1/3/6/12 months (valid Monday–Saturday). There is no peak-hour surcharge.
+### 4.4 Court rental pricing
+The rate card read from the database: 1 hour, 2 hours (a package price), "3+ hours ₹X/hour" (each hour after the second adds half the 2-hour price, unless an admin sets its own packages) and monthly plans of 1/3/6/12 months (Monday–Saturday). No peak-hour surcharge.
 
-![Rate card](guide-images/04-rate-card.png)
+![Rate card](user-guide-images/u04-rate-card.png)
 
-### 4.5 About and contact
-About the academy (including the `#coaching` strip) and contact details. Name, phone numbers and the email placeholder come from `src/content/site.ts`.
+### 4.5 About, coaching and contact
+About the academy, the coaching strip (its **Enquire on WhatsApp** button opens a pre-filled WhatsApp chat) and contact details, all from `src/content/site.ts`.
 
-![About](guide-images/05-about.png)
-![Contact](guide-images/09-contact.png)
+![Coaching](user-guide-images/u05-coaching-contact.png)
 
 ### 4.6 Policies
-Privacy, Terms, and **Cancellation & refund policy** pages are linked from the footer.
-
-![Policy page](guide-images/14-policy.png)
+**Privacy policy** and **Terms & conditions** are linked from the footer. There is deliberately no cancellation & refund policy page.
 
 ### 4.7 On a phone
-The layout is fully responsive; the rate table becomes cards.
+The layout is fully responsive; the booking total and **Continue** stay in a bottom bar.
 
 <p>
-<img src="guide-images/23-mobile-home.png" width="260" alt="Mobile home">
-<img src="guide-images/24-mobile-booking.png" width="260" alt="Mobile booking">
+<img src="user-guide-images/u19-mobile-home.png" width="260" alt="Mobile home">
+<img src="user-guide-images/u20-mobile-booking.png" width="260" alt="Mobile booking">
 </p>
 
 ---
 
 ## 5. Booking a court — the full customer flow
 
-### Step 1 — Choose sport and court
-Open `/#book` (or click any **Book** button). Sport and court are chosen first; pre-selection from links works too.
+The step-by-step version with every screenshot is [`USER_GUIDE.md`](USER_GUIDE.md). In short:
 
-![Booking wizard start](guide-images/06-wizard-start.png)
+### Step 1 — Court and date
+On `/book/<sport>` (or the home page's `#book`), pick a court and a date within the advance-booking window.
 
-### Step 2 — Pick a date and duration
-Pick a date within the advance-booking window (default set in admin) and **1 hour** or **2 hours**. Prices on the buttons come from the court's rate card, and the 2-hour button shows the saving.
+![Court](user-guide-images/u06-court.png)
 
-![Date and duration](guide-images/07-wizard-date-duration.png)
+### Step 2 — How to book
+**Book by the hour**, or a **1 / 3 / 6 / 12-month** plan (the same one-hour slot every Monday–Saturday; booking for a month opens 3 days before it begins).
 
-### Step 3 — Pick a time slot
-Slots are grouped Morning / Afternoon / Evening with a "free" count. Booked, held, blocked and past slots are disabled with a reason. The selected slot turns neon, and the **Booking summary** panel shows sport, court, date, time, duration and total. Click **Continue**.
+![Monthly plans](user-guide-images/u17-monthly.png)
 
-![Slot and summary](guide-images/08-wizard-slot-summary.png)
+### Step 3 — Time slots
+One box per hour from 6 AM to midnight. Click a free hour, then a later one to select every hour in between; clicking the first or last selected hour removes it. The total updates at once, using `priceForSlots` — the same function the server charges with. If an offer covers the date (bookings of 2+ hours), the original price, discount and final amount are shown.
 
-### Step 4 — Enter your details
-Full name, email address and mobile number.
+![Slots selected](user-guide-images/u09-slots-selected.png)
 
-![Details](guide-images/10-wizard-details.png)
+### Step 4 — Details and review
+Name, email and mobile number, then a review of everything. **Pay ₹… securely** makes the server validate the request, **hold the slots for 10 minutes** (a PENDING booking under a court row lock), compute the amount and create the Razorpay order. Prices sent by the browser are ignored.
 
-### Step 5 — Review
-Check everything once more, then **Pay ₹… securely**. At this moment the server validates the request, **holds the slot for 10 minutes** (as a PENDING booking, under a court row lock) and creates the Razorpay order. The amount is always computed on the server.
+![Review](user-guide-images/u12-review.png)
 
-![Review](guide-images/11-wizard-review.png)
+### Step 5 — Payment
+Razorpay Checkout opens. If it closes without a success callback (cancelled, failed, timed out or callback lost), the app asks Razorpay what happened: a captured payment is confirmed; otherwise the customer sees **Payment not completed** with **Try payment again** and **Choose another slot**. A hold is released only when Razorpay reports no successful or in-progress payment.
 
-### Step 6 — Pay with Razorpay Checkout
-Razorpay Checkout opens. (The screenshot is the test stand-in used by the automated tests; with real test keys you see Razorpay's own UI and can use their test cards/UPI.)
+![Payment not completed](user-guide-images/u13-not-completed.png)
 
-![Checkout](guide-images/12-checkout.png)
+### Step 6 — Confirmation
+After payment the server checks the signature **and** fetches the payment from Razorpay before confirming. The customer lands on a private link `/booking/SP-XXXXXX?t=<signature>` with the reference, **Add to calendar** and a print view.
 
-### Step 7 — Confirmation
-After payment the browser posts the result to `/api/payments/verify`. The server checks the signature **and** fetches the payment from Razorpay (order, amount, currency, status) before confirming. The customer lands on a private link `/booking/SP-XXXXXX?t=<signature>` with the booking reference, an **Add to calendar** file and a print view.
-
-![Confirmation](guide-images/13-confirmation.png)
-
-If the customer closes the page before paying, the hold simply expires after 10 minutes and the slot is released.
+![Confirmation](user-guide-images/u15-confirmed.png)
 
 ---
 
 ## 6. Admin dashboard walkthrough
 
-### Step 1 — Sign in
-Go to `/admin/login`. Demo credentials after seeding: `admin@example.com` / `onthesol@123`. Sign-in is rate-limited (6 attempts per account / 20 per IP per 15 minutes).
+The full staff guide with every screenshot is [`ADMIN_GUIDE.md`](ADMIN_GUIDE.md). Highlights:
 
-![Admin login](guide-images/15-admin-login.png)
+- **Sign in** at `/admin/login` (demo after seeding: `admin@example.com` / `onthesol@123`). Rate-limited: 6 attempts per account / 20 per IP per 15 minutes.
+- **Roles**: Administrators can do everything; Supervisors handle bookings (cancel without refund), court blocks, read-only payments and their own password. Enforced on the server (`src/lib/permissions.ts`).
+- **Overview**: live numbers, today's schedule, monthly rentals and latest bookings.
 
-### Step 2 — Overview
-Live numbers: today's bookings, upcoming, confirmed (30 days), pending payments (slots currently held), cancellations, and amount collected. The **Today on court** grid shows every court by hour (confirmed / payment hold / blocked / free), and **Latest bookings** lists recent activity.
+![Overview](admin-guide-images/a02-overview.png)
 
-![Overview](guide-images/16-admin-overview.png)
+- **Bookings**: search, filter, open, cancel (with or without a Razorpay refund).
+- **Courts**: status (Active, Coming soon, Maintenance, Inactive), prices, monthly plans, blocks, and the online booking hours shared by every court (6 AM – midnight).
 
-### Step 3 — Bookings
-Search and filter all bookings.
+![Court settings](admin-guide-images/a09-court-settings.png)
 
-![Bookings list](guide-images/17-admin-bookings.png)
+- **Offers & Discounts**: percentage off hourly bookings of 2+ hours within a date range, for all sports, one sport or one court; never stacked.
 
-Open one for the full detail: customer, slot, payment status, and the actions **Cancel** or **Cancel and refund** (refund is sent through Razorpay).
+![Offers](admin-guide-images/a12-offers.png)
 
-![Booking detail](admin-guide-images/a04-booking-detail.png)
-
-### Step 4 — Courts
-Each court's status and rate card at a glance.
-
-![Courts](guide-images/19-admin-courts.png)
-
-Open a court to edit its status, surface, 1 h / 2 h prices and monthly plans, to **block** time for maintenance or events (never over an existing booking), and to set the online **booking hours** (default 7 AM–10 PM).
-
-![Edit court](guide-images/20-admin-court-edit.png)
-
-### Step 5 — Payments
-Every Razorpay payment with its status (captured, failed, refunded).
-
-![Payments](guide-images/21-admin-payments.png)
-
-### Step 6 — Account
-Change your password (signs out other sessions).
-
-![Account](guide-images/22-admin-account.png)
+- **Payments**, **Staff Management**, **Activity Log** and **Account** (password).
 
 ### Admin CLI
 
@@ -272,21 +245,21 @@ PENDING → PAYMENT_INITIATED → PAID → CONFIRMED
 
 ### Request sequence
 
-1. `GET /api/availability` — slot list for a court/date/duration.
+1. `GET /api/availability` (hourly, with each court's best offer for the date) or `GET /api/availability/monthly` (plans).
 2. `POST /api/bookings` — validates, holds the slot (`createBookingHold`), creates the Razorpay order, returns Checkout parameters.
 3. Razorpay Checkout collects payment in the browser.
 4. `POST /api/payments/verify` — signature check + server-side fetch from Razorpay.
 5. `recordCapture` (`src/server/payments/service.ts`) — **the only place a booking becomes PAID → CONFIRMED**. It is idempotent.
-6. Backups if the browser never calls back: the Razorpay **webhook** (`/api/payments/webhook/razorpay`) and the **reconciliation job** confirm the payment. Late or duplicate payments are refunded automatically.
+6. Backups if the browser never calls back: the Razorpay **webhook** (`/api/payments/webhook/razorpay`) and the **reconciliation job** confirm the payment. Duplicate callbacks and webhooks are ignored (idempotent).
 
 ### Double-booking is impossible, on two levels
 - A court **row lock** inside `createBookingHold`.
 - A PostgreSQL `EXCLUDE` constraint `bookings_no_overlap` (`drizzle/0001_booking_constraints.sql`).
 
-Booking rules (1–2 hours on the hour, inside booking hours) live in `src/lib/booking/rules.ts` **and** in a database trigger — change both together.
+Booking rules (any whole number of consecutive one-hour slots on the hour, within the booking hours — 6 AM to midnight by default; monthly plans in `src/lib/booking/monthly.ts`) live in `src/lib/booking/rules.ts` **and** in the `enforce_booking_rules` database trigger — change both together. The current overlap constraint covers monthly rentals too (`drizzle/0007_monthly_bookings.sql`).
 
 ### Pricing
-`priceForDuration` in `src/lib/booking/engine.ts` is the only price calculation. Prices live on the `courts` table (`price_1h`, `price_2h`, `monthly_price_*`), edited in `/admin/courts`.
+`priceForSlots` / `priceForDuration` in `src/lib/booking/engine.ts` are the only price calculation: the court's 1-hour and 2-hour prices, optional packages for 3+ hours (`longer_prices`), otherwise each extra hour adds half the 2-hour price. Offer discounts (`src/lib/offers.ts`) are applied on top by the server. Prices live on the `courts` table, edited in `/admin/courts`.
 
 ### Scheduled jobs
 `/api/cron/reminders` (needs `Authorization: Bearer $CRON_SECRET`) expires holds, reconciles payments, sends reminders and cleans up. It's called daily by Vercel Cron and every 30 minutes by the GitHub Actions workflow `scheduler.yml`. Slot correctness doesn't depend on it.
@@ -349,7 +322,7 @@ The image runs a bundled `deploy.cjs` (migrations + setup) before starting `serv
 ### After the first deploy
 1. Open `/admin/login` and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
 2. Check **Courts** — prices and booking hours.
-3. Replace placeholders in `src/content/site.ts` (email, address, opening hours).
+3. Set the registered business name (`legalName`) in `src/content/site.ts` once the academy provides it.
 4. Make a test booking with Razorpay test keys, then refund it from the admin.
 5. Hit `/api/health` — it should return `{"ok":true,"db":"up"}`.
 
@@ -360,10 +333,12 @@ The image runs a bundled `deploy.cjs` (migrations + setup) before starting `serv
 | Task | How |
 | --- | --- |
 | Change a price | Admin → Courts → court → edit rate card |
+| Run a discount | Admin → Offers & Discounts → Create New Offer |
+| Add a staff member | Admin → Staff Management (or the CLI below) |
 | Close a court for maintenance | Admin → Courts → court → add block |
 | Cancel a booking | Admin → Bookings → booking → Cancel (or Cancel and refund) |
 | Add another admin | `npm run admin -- create <email> "<name>"` |
-| Forgot admin password | `npm run admin -- password <email>` |
+| Forgot admin password | Another administrator resets it in Staff Management, or `npm run admin -- password <email>` |
 | Locked out by sign-in rate limit | Clear the `rate_limits` table |
 | Reset a dev database | `npm run db:reset` (refuses when `NODE_ENV=production`) |
 
