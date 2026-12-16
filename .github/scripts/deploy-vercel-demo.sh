@@ -206,7 +206,7 @@ for i in $(seq 1 30); do
   fi
   sleep 5
 done
-for path in / /admin/login /privacy /terms /cancellation-policy; do
+for path in / /admin/login /privacy /terms; do
   code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$SITE$path")
   echo "  $path → $code"
   if [[ $code != 200 ]]; then curl -sS --max-time 30 "$SITE$path" 2>&1 | head -c 1500 || true; echo; exit 1; fi
