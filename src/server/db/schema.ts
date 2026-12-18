@@ -456,7 +456,15 @@ export const settings = pgTable("settings", {
   updatedAt: updatedAt(),
 });
 
-/** Outbound email log (booking confirmations, reminders, refunds). */
+/**
+ * Outbound email log (booking confirmations, reminders, refunds).
+ *
+ * Rows with a `kind` are tracked booking notifications (server/notifications/booking.ts): one
+ * row per paid payment and kind (CUSTOMER_RECEIPT, OWNER_BOOKING_NOTIFICATION), made unique by
+ * `dedupe_key`, so browser callbacks, webhooks and reconciliation can never send the same email
+ * twice. The row is updated in place as it is attempted (QUEUED → SENT / FAILED / SKIPPED);
+ * FAILED rows are retried by the scheduled job. Rows without a kind are one-off log entries.
+ */
 export const notificationDeliveries = pgTable(
   "notification_deliveries",
   {
@@ -468,9 +476,25 @@ export const notificationDeliveries = pgTable(
     providerMessageId: varchar("provider_message_id", { length: 120 }),
     error: varchar("error", { length: 300 }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
+    /** CUSTOMER_RECEIPT | OWNER_BOOKING_NOTIFICATION (lib/receipt.ts); null for untracked emails. */
+    kind: varchar("kind", { length: 40 }),
+    bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
+    paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "set null" }),
+    /** `<kind>:<payment id>`: one tracked delivery per payment and kind (also sent as Resend's Idempotency-Key). */
+    dedupeKey: varchar("dedupe_key", { length: 120 }),
+    subject: varchar("subject", { length: 200 }),
+    attempts: integer("attempts").notNull().default(0),
+    /** Claimed by a sender until this instant (so two processes never send the same row at once). */
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [index("notification_deliveries_created_idx").on(t.createdAt)],
+  (t) => [
+    index("notification_deliveries_created_idx").on(t.createdAt),
+    uniqueIndex("notification_deliveries_dedupe_key").on(t.dedupeKey),
+    index("notification_deliveries_booking_idx").on(t.bookingId),
+    index("notification_deliveries_retry_idx").on(t.status, t.kind),
+  ],
 );
 
 export const auditLogs = pgTable(

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarPlus, Check, Clock3, Info, RotateCcw, XCircle } from "lucide-react";
+import { CalendarPlus, Check, Clock3, FileDown, Info, RotateCcw, XCircle } from "lucide-react";
 import { BookingStatusPoller } from "@/components/booking/booking-status-poller";
 import { PrintButton } from "@/components/booking/print-button";
 import { Badge } from "@/components/ui/badge";
@@ -27,7 +27,7 @@ function viewFor(status: string, refundStatus: string | null | undefined, holdAc
       return {
         tone: "success",
         title: "Booking confirmed",
-        text: `Your payment is verified and the court is yours. ${emailOn ? "A confirmation has been sent to your email." : "Keep this page's link — it's your confirmation."}`,
+        text: `Payment successful — your payment is verified and the court is yours. ${emailOn ? "Your payment receipt has been sent to your email." : "Keep this page's link — it's your confirmation."}`,
       };
     case "PENDING":
     case "PAYMENT_INITIATED":
@@ -91,7 +91,15 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
   if (view.tone !== "success" && payment && payment.status !== "PAID" && payment.status !== "REFUNDED") {
     rows.push(["Payment status", payment.status === "FAILED" ? "Last attempt failed" : holdActive ? "Awaiting payment" : "Not completed"]);
   }
-  if (payment?.status === "PAID" || payment?.status === "REFUNDED") {
+  const receiptReady = view.tone === "success" && payment?.status === "PAID" && !!payment.providerPaymentId;
+  if (receiptReady) {
+    rows.push(
+      ["Payment status", "Payment successful"],
+      ["Receipt number", payment.receiptNumber],
+      ["Payment ID", `${payment.providerPaymentId}${payment.paidAt ? ` · ${formatDateTime(payment.paidAt)}` : ""}`],
+      ...(booking.customerEmail ? ([["Email", booking.customerEmail]] as [string, string][]) : []),
+    );
+  } else if (payment?.status === "PAID" || payment?.status === "REFUNDED") {
     rows.push(["Payment", `${payment.providerPaymentId ?? payment.receiptNumber}${payment.paidAt ? ` · ${formatDateTime(payment.paidAt)}` : ""}`]);
   }
 
@@ -167,6 +175,11 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
           <div className="no-print flex flex-col gap-3 border-t border-line bg-paper px-6 py-5 sm:flex-row sm:flex-wrap sm:px-10">
             {view.tone === "success" ? (
               <>
+                {receiptReady ? (
+                  <a href={`/api/bookings/${booking.code}/receipt?t=${encodeURIComponent(token)}`} download className={buttonClass({ variant: "primary" })}>
+                    <FileDown className="size-4" /> Download payment receipt (PDF)
+                  </a>
+                ) : null}
                 <a href={`/api/bookings/${booking.code}/ics?t=${encodeURIComponent(token)}`} className={buttonClass({ variant: "dark" })}>
                   <CalendarPlus className="size-4" /> Add to calendar
                 </a>

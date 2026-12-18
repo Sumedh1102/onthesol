@@ -124,7 +124,8 @@ payment that arrives after its slot was released and taken by someone else.
    | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | your first administrator (password ≥ 12 characters) |
    | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | see Razorpay above |
    | `CRON_SECRET` | `openssl rand -hex 24` (Vercel Cron sends it automatically) |
-   | `RESEND_API_KEY`, `EMAIL_FROM` | recommended, for confirmation emails |
+   | `RESEND_API_KEY`, `EMAIL_FROM` | recommended: receipt + owner notification emails (see Email below) |
+   | `BOOKING_NOTIFICATION_EMAIL` | `onthesol74@gmail.com` (the default when unset) |
    | `NEXT_PUBLIC_SITE_URL` | once you add a custom domain, e.g. `https://courts.example.com` |
 
 4. **Deploy.** The build log shows `✅ Database schema is up to date` and what was set up.
@@ -186,9 +187,42 @@ point the demo workflow at a real database.
       (defaults to 6 AM – 12 AM midnight), and keep `openingHours` in `src/content/site.ts` in line with it.
 - [ ] Confirm the number of pickleball courts before advertising it (the system has two).
 - [ ] Complete the Razorpay steps above and make a test booking end to end.
-- [ ] Email: verify your sending domain in Resend and set `EMAIL_FROM` to an address on it.
+- [ ] Email: verify your sending domain in Resend and set `EMAIL_FROM` to an address on it
+      (see [Email](#email-receipts-and-owner-notifications)), then make a test booking and check that
+      the customer address and `onthesol74@gmail.com` each receive their email with the PDF receipt.
 - [ ] Point an uptime monitor at `https://<your-domain>/api/health`.
 - [ ] Turn on automated backups / point-in-time restore for the database.
+
+## Email: receipts and owner notifications
+
+After every payment Razorpay verifies (browser callback, webhook or the reconciliation job — all go
+through `recordCapture`), two separate emails go out through Resend, each with the official PDF
+receipt attached:
+
+| Delivery | Recipient | Subject |
+| --- | --- | --- |
+| `CUSTOMER_RECEIPT` | the email address entered at booking | `Booking Confirmed – On The Sol \| SP-XXXXXX` |
+| `OWNER_BOOKING_NOTIFICATION` | `BOOKING_NOTIFICATION_EMAIL` (default `onthesol74@gmail.com`) | `NEW BOOKING CONFIRMED – <name> – On The Sol` |
+
+Setup:
+
+1. Create a Resend account, add your domain under **Domains** and add the DNS records it shows
+   (SPF/DKIM). Wait until it shows *Verified*. Resend's shared test sender can only email the
+   account owner's own address, so a verified domain is required for customer receipts.
+2. Create an API key (*Sending access*) and set `RESEND_API_KEY`.
+3. Set `EMAIL_FROM`, e.g. `On The Sol Sports Academy <bookings@your-domain.in>` (on the verified domain).
+4. Optionally set `BOOKING_NOTIFICATION_EMAIL` (defaults to `onthesol74@gmail.com`).
+5. Redeploy. The startup log warns (`[config]`) if the key or sender is missing.
+
+Reliability: each delivery is a row in `notification_deliveries` keyed `<kind>:<payment id>`, so a
+payment confirmed by several mechanisms emails each recipient once; Resend also receives that key
+as its `Idempotency-Key`. Statuses are `SENT` (with Resend's email id), `FAILED` (with the reason)
+or `SKIPPED` (emails off, no key, no customer email, or the booking was cancelled first). A failed
+delivery never affects the booking or payment; the scheduled job (`/api/cron/reminders`) retries it
+up to 8 times, at least 10 minutes apart, without re-sending the other one. Staff see both
+deliveries on the admin booking page (*Emails*) and can retry a failed one there. Customers can also
+download the same receipt from their booking page (signed link). The receipt number is the
+payment's `receipt_number`, so retries never create a new one.
 
 ## Operations
 

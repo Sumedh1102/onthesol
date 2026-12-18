@@ -2,12 +2,13 @@ import "server-only";
 import { and, desc, eq, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import { db, type Transaction } from "@/server/db";
 import { bookings, courts, payments, sports, type Booking, type Payment } from "@/server/db/schema";
-import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { site } from "@/content/site";
-import { bookingDateLabel, bookingKindLabel, bookingSummary, bookingTimeLabel, bookingPriceRows, bookingSlotsLabel, isMonthlyBooking } from "@/lib/booking/describe";
+import { bookingSummary } from "@/lib/booking/describe";
 import { DomainError, isExclusionViolation } from "@/server/errors";
 import { audit } from "@/server/audit";
 import { sendEmail } from "@/server/email";
+import { sendBookingNotifications } from "@/server/notifications/booking";
 import { bookingAccessToken, randomCode } from "@/server/security";
 import { releaseHold, transitionBooking } from "@/server/services/bookings";
 import {
@@ -292,7 +293,9 @@ export async function recordCapture(input: { orderId: string; paymentId: string;
     await refundPayment(outcome.payment.id, { reason: outcome.fulfilment.reason, cancelBooking: false });
     return "refunded" as const;
   }
-  await sendConfirmation(outcome.payment.bookingId!);
+  // Booking confirmed by a verified payment: PDF receipt to the customer + notification to the
+  // owner, each tracked and sent at most once per payment (server/notifications/booking.ts).
+  await sendBookingNotifications(outcome.payment.id);
   return outcome.kind;
 }
 
@@ -556,41 +559,4 @@ export async function reconcilePayments() {
     }
   }
   return result;
-}
-
-/* ────────────────────────────────────────────────────────────────────────── */
-/* Customer emails                                                           */
-/* ────────────────────────────────────────────────────────────────────────── */
-
-async function sendConfirmation(bookingId: string) {
-  const [row] = await db
-    .select({ b: bookings, court: courts.name, sport: sports.name })
-    .from(bookings)
-    .innerJoin(courts, eq(courts.id, bookings.courtId))
-    .innerJoin(sports, eq(sports.id, bookings.sportId))
-    .where(eq(bookings.id, bookingId))
-    .limit(1);
-  if (!row) return;
-  const { b } = row;
-  await sendEmail({
-    to: b.customerEmail,
-    subject: `Booking confirmed · ${b.code} · ${site.name}`,
-    text: [
-      `Hi ${b.customerName},`,
-      "",
-      "Your court is booked.",
-      "",
-      `Reference: ${b.code}`,
-      `Court: ${row.court} (${row.sport})`,
-      ...(isMonthlyBooking(b) ? [`Plan: ${bookingKindLabel(b)}`, `Period: ${bookingDateLabel(b)} (${formatDate(b.date, "long")} – ${formatDate(b.endDate, "long")})`] : [`Date: ${bookingDateLabel(b, "long")}`]),
-      `Time: ${bookingTimeLabel(b)}`,
-      ...(bookingSlotsLabel(b) ? [`Slots: ${bookingSlotsLabel(b)}`] : []),
-      ...(b.discount ? bookingPriceRows(b).slice(0, 2).map(([k, v]) => `${k}: ${v}`) : []),
-      `Paid: ${formatMoney(b.total)}`,
-      "",
-      `View your booking: ${site.url}${bookingReceiptPath(b.code)}`,
-      "",
-      site.name,
-    ].join("\n"),
-  });
 }

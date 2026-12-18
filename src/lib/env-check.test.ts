@@ -10,6 +10,7 @@ const base = {
   NEXT_PUBLIC_SITE_URL: "https://courts.example.com",
   CRON_SECRET: "c".repeat(32),
   RESEND_API_KEY: "re_x",
+  EMAIL_FROM: "On The Sol Sports Academy <bookings@onthesol.in>",
 };
 
 describe("checkProductionEnv", () => {
@@ -42,5 +43,13 @@ describe("checkProductionEnv", () => {
   it("falls back to the Vercel production URL and warns on non-https URLs", () => {
     expect(checkProductionEnv({ ...base, NEXT_PUBLIC_SITE_URL: undefined, NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL: "courts.vercel.app" }).warnings).toEqual([]);
     expect(checkProductionEnv({ ...base, NEXT_PUBLIC_SITE_URL: "http://x.in" }).warnings[0]).toMatch(/https/);
+  });
+
+  it("warns when receipts can't be emailed", () => {
+    expect(checkProductionEnv({ ...base, RESEND_API_KEY: "" }).warnings.join()).toMatch(/RESEND_API_KEY/);
+    expect(checkProductionEnv({ ...base, EMAIL_FROM: "" }).warnings.join()).toMatch(/EMAIL_FROM/);
+    expect(checkProductionEnv({ ...base, EMAIL_FROM: "SmashPoint <bookings@your-domain.example>" }).warnings.join()).toMatch(/EMAIL_FROM/);
+    expect(checkProductionEnv({ ...base, BOOKING_NOTIFICATION_EMAIL: "not-an-email" }).warnings.join()).toMatch(/BOOKING_NOTIFICATION_EMAIL/);
+    expect(checkProductionEnv({ ...base, BOOKING_NOTIFICATION_EMAIL: "onthesol74@gmail.com" }).warnings).toEqual([]);
   });
 });

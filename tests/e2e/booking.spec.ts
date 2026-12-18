@@ -2,6 +2,7 @@ import { chooseSlot, pickSlots, dayFromToday, expect, fillDetails, freshBookingW
 import { Pool } from "pg";
 import { fakePay } from "../fake-razorpay";
 import { E2E } from "../../playwright.config";
+import { fakeResend } from "../fake-resend";
 
 const D2 = dayFromToday(2);
 const D3 = dayFromToday(3);
@@ -209,7 +210,23 @@ test("books a one-hour table tennis slot end to end", async ({ page, request, co
   await expect(summary).toContainText("₹400");
   await summary.getByRole("button", { name: "Continue" }).click();
 
-  await fillDetails(page);
+  // The email address is mandatory and must be valid before the booking can go on.
+  const details = page.getByRole("dialog", { name: "Your details" });
+  await details.getByLabel("Full name").fill("Asha Verma");
+  await details.getByLabel("Mobile number").fill("98765 43210");
+  await page.getByRole("button", { name: "Review booking" }).click();
+  await expect(details).toContainText("Enter a valid email address.");
+  await details.getByLabel("Email address").fill("asha@example");
+  await page.getByRole("button", { name: "Review booking" }).click();
+  await expect(details).toContainText("Enter a valid email address.");
+  await expect(page.getByRole("dialog", { name: "Review booking" })).toHaveCount(0);
+  // …and the API refuses a booking without one, whatever the browser sends.
+  const noEmail = await request.post("/api/bookings", { data: { courtId: "00000000-0000-4000-8000-000000000000", date: D2, startMinute: 18 * 60, duration: 60, name: "Asha Verma", phone: "9876543210" } });
+  expect(noEmail.status()).toBe(422);
+  expect((await noEmail.json()).fieldErrors.email).toBeTruthy();
+
+  await fakeResend.reset(E2E.fakeResend);
+  await fillDetails(page, { name: "Asha Verma", email: "  Asha@Example.com ", phone: "98765 43210" });
   const review = page.getByRole("dialog", { name: "Review booking" });
   for (const text of ["Table Tennis", "Table Tennis Table 1", "6:00 PM", "7:00 PM", "1 hour", "₹400"]) await expect(review).toContainText(text);
   await page.getByRole("button", { name: /Pay ₹400 securely/ }).click();
@@ -220,6 +237,31 @@ test("books a one-hour table tennis slot end to end", async ({ page, request, co
   await expect(page).toHaveURL(/\/booking\/SP-[A-Z0-9]{6}\?t=/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Booking confirmed");
   await expect(page.locator("main")).toContainText("Table Tennis Table 1");
+
+  // Payment details, receipt number and the PDF download on the booking page.
+  const main = page.locator("main");
+  for (const text of ["Payment successful", "Receipt number", "Payment ID", "asha@example.com"]) await expect(main).toContainText(text);
+  const receiptNumber = (await main.locator("dt", { hasText: "Receipt number" }).locator("xpath=following-sibling::dd").textContent())!.trim();
+  expect(receiptNumber).toMatch(/^RCP-[A-Z0-9]{8}$/);
+  const download = main.getByRole("link", { name: "Download payment receipt (PDF)" });
+  await expect(download).toBeVisible();
+  const pdf = await request.get((await download.getAttribute("href"))!);
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["content-type"]).toBe("application/pdf");
+  const pdfBytes = await pdf.body();
+  expect(pdfBytes.subarray(0, 5).toString()).toBe("%PDF-");
+  // The receipt is protected by the booking link's token.
+  expect((await request.get((await download.getAttribute("href"))!.replace(/t=[^&]+/, "t=wrong"))).status()).toBe(404);
+
+  // Two emails, to the right people, with the same PDF the page serves.
+  const { emails } = await fakeResend.emails(E2E.fakeResend);
+  expect(emails.map((e) => e.to[0]).sort()).toEqual(["asha@example.com", "owner@onthesol.test"]);
+  const toCustomer = emails.find((e) => e.to[0] === "asha@example.com")!;
+  const toOwner = emails.find((e) => e.to[0] === "owner@onthesol.test")!;
+  expect(toCustomer.subject).toMatch(/^Booking Confirmed – On The Sol \| SP-[A-Z0-9]{6}$/);
+  expect(toOwner.subject).toBe("NEW BOOKING CONFIRMED – Asha Verma – On The Sol");
+  expect(toOwner.text).toContain(receiptNumber);
+  for (const e of [toCustomer, toOwner]) expect(Buffer.from(e.attachments![0]!.content, "base64").equals(pdfBytes)).toBe(true);
 
   const after = await (await request.get(`/api/availability?date=${D2}&duration=60&sport=table-tennis`)).json();
   expect(after.courts[0].slots.find((s: { startMinute: number }) => s.startMinute === 18 * 60).state).not.toBe("AVAILABLE");

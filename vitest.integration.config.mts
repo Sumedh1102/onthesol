@@ -31,6 +31,12 @@ export default defineConfig({
       RAZORPAY_WEBHOOK_SECRET: "integration_webhook_secret",
       RAZORPAY_API_BASE_URL: `http://127.0.0.1:${FAKE_PORT}/v1`,
       FAKE_RAZORPAY_URL: `http://127.0.0.1:${FAKE_PORT}`,
+      // Emails go to a local fake of Resend (tests/fake-resend.ts), never to real inboxes.
+      RESEND_API_KEY: "re_test_integration",
+      RESEND_API_BASE_URL: "http://127.0.0.1:4021",
+      FAKE_RESEND_URL: "http://127.0.0.1:4021",
+      EMAIL_FROM: "On The Sol Sports Academy <bookings@onthesol.test>",
+      BOOKING_NOTIFICATION_EMAIL: "",
     },
   },
 });

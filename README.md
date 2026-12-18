@@ -111,7 +111,8 @@ Without Razorpay keys the site works but online booking shows as unavailable. Ad
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | first deploy | creates the first administrator |
 | `CRON_SECRET` | recommended | protects `/api/cron/reminders` (hold expiry, reconciliation, reminders) |
 | `NEXT_PUBLIC_SITE_URL` | production | public URL for metadata and email links |
-| `RESEND_API_KEY`, `EMAIL_FROM` | optional | confirmation, reminder and refund emails |
+| `RESEND_API_KEY`, `EMAIL_FROM` | recommended | PDF receipt to the customer and booking notification to the owner after each verified payment; reminders and refund notices. `EMAIL_FROM` must be on a domain verified in Resend |
+| `BOOKING_NOTIFICATION_EMAIL` | optional | where owner booking notifications go (default `onthesol74@gmail.com`) |
 | `SEED_DEMO_DATA` | demo only | load the demo facility into an empty database |
 
 ## Commands
@@ -120,7 +121,7 @@ Without Razorpay keys the site works but online booking shows as unavailable. Ad
 | --- | --- |
 | `npm run dev` · `build` · `start` | Next.js |
 | `npm run typecheck` · `npm test` | types · unit tests (pure logic) |
-| `TEST_DATABASE_URL=… npm run test:integration` | services against a real, disposable Postgres + a fake Razorpay API |
+| `TEST_DATABASE_URL=… npm run test:integration` | services against a real, disposable Postgres + fake Razorpay and Resend APIs |
 | `E2E_DATABASE_URL=… npx playwright test` | browser tests, desktop and mobile |
 | `npm run db:deploy` | release step: migrations, then first-run setup |
 | `npm run db:migrate` · `db:generate` · `db:studio` | Drizzle |

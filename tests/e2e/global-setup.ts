@@ -4,6 +4,7 @@ import * as schema from "../../src/server/db/schema";
 import { runMigrations } from "../../scripts/lib/migrate";
 import { ensureAdmin, ensureCatalogue } from "../../scripts/lib/setup";
 import { startFakeRazorpay } from "../fake-razorpay";
+import { startFakeResend } from "../fake-resend";
 import { E2E } from "../../playwright.config";
 
 export default async function globalSetup() {
@@ -18,5 +19,9 @@ export default async function globalSetup() {
   await ensureAdmin(db, { ADMIN_EMAIL: E2E.admin.email, ADMIN_PASSWORD: E2E.admin.password, ADMIN_NAME: "E2E Admin" });
   await pool.end();
   const fake = await startFakeRazorpay({ port: 4012, keyId: E2E.keyId, keySecret: E2E.keySecret });
-  return async () => fake.close();
+  const resend = await startFakeResend({ port: 4022, apiKey: E2E.resendKey });
+  return async () => {
+    await fake.close();
+    await resend.close();
+  };
 }

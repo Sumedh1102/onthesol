@@ -16,6 +16,7 @@ import { createSession, destroySession, getSession } from "@/server/auth/session
 import { refreshPublicPages } from "@/server/cache";
 import { DomainError } from "@/server/errors";
 import { rateLimit } from "@/server/security";
+import { retryDelivery } from "@/server/notifications/booking";
 import { cancelBooking, createBlock, deleteBlock, refundCancelledBooking, updateBookingHours, updateCourt } from "@/server/services/admin";
 import { describeHours } from "@/lib/booking/rules";
 import { COURT_STATUSES } from "@/lib/court-status";
@@ -175,6 +176,14 @@ export async function createBlockAction(_prev: ActionResult | null, formData: Fo
   } catch (err) {
     return toActionError(err);
   }
+}
+
+/** Re-sends one failed or skipped booking email (customer receipt or owner notification). Sent emails are never re-sent. */
+export async function retryNotificationAction(formData: FormData): Promise<void> {
+  await assertPermission("bookings.view");
+  const id = uuid.parse(formData.get("deliveryId"));
+  await retryDelivery(id);
+  revalidatePath("/admin", "layout");
 }
 
 export async function deleteBlockAction(formData: FormData): Promise<void> {
