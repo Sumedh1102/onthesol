@@ -1,16 +1,17 @@
 # On The Sol Sports Academy — court booking
 
 A multi-sport academy website with the academy's published rate card, live court availability,
-Razorpay checkout and a single admin dashboard. Badminton, pickleball and basketball are
-presented with equal weight; courts are booked online for one or two hours, and monthly rental
-plans (Monday–Saturday) are shown with an enquiry button.
+Razorpay checkout and an admin dashboard. Badminton, pickleball, basketball and table tennis
+(sports come from the database, so more can be added) are booked online by the hour — any number
+of consecutive one-hour slots from 6 AM to midnight — or on 1, 3, 6 or 12-month plans
+(Monday–Saturday). Admins can run percentage offers on hourly bookings.
 
 Built with **Next.js 16 (App Router) · TypeScript · Tailwind CSS v4 · PostgreSQL · Drizzle ORM ·
 Razorpay**. (The repository and package keep their original technical name, `smashpoint`.)
 
 | Home | Booking | Admin |
 | --- | --- | --- |
-| ![Home](docs/screenshots/home.jpg) | ![Booking](docs/screenshots/booking.jpg) | ![Admin court settings](docs/screenshots/admin.jpg) |
+| ![Home](docs/screenshots/home.jpg) | ![Booking](docs/screenshots/booking.jpg) | ![Admin overview](docs/screenshots/admin.jpg) |
 
 | Booking on a phone | Confirmation |
 | --- | --- |
@@ -28,12 +29,13 @@ site never assumes a fixed number), live court availability, the full
 on phones), about the academy with its coaching credentials, the booking flow, contact details,
 and policy pages. No account is needed to book.
 
-**Booking flow** — booking type (hourly or monthly) → sport → court (with surface, live
-availability and prices) → hourly: date → 1 or 2 hours → time slot; monthly: 1 or 3-month plan →
-the upcoming calendar month → a daily 1-hour slot (Monday–Saturday, free on every playing day) →
+**Booking flow** — sport (each sport also has its own page, `/book/<sport>`) → court (with
+surface, live availability and prices; "coming soon" courts are shown but can't be chosen) →
+date → by the hour (click any run of free one-hour slot boxes) or a 1, 3, 6 or 12-month plan →
+6:00 AM – 12:00 AM; monthly plans run over the upcoming calendar month(s) with a daily 1-hour slot (Monday–Saturday, free on every playing day) →
 name, email, mobile → summary → pay with Razorpay → confirmation page with reference, calendar
 file and print view. Monthly booking for a month opens 3 days before it begins (Asia/Kolkata); a
-2-hour booking reserves both hours, so the next booking can start when it ends. Hourly and
+multi-hour booking reserves every hour, so the next booking can start when it ends. Hourly and
 monthly bookings can never overlap (checked by the service and by a PostgreSQL EXCLUDE
 constraint). Any "Book now" on the page pre-selects its sport or
 court (`/?sport=pickleball#book`, `/?court=badminton-court-1#book`). Booked, held, blocked and
@@ -69,7 +71,7 @@ change.
 | Rule | Where it's enforced |
 | --- | --- |
 | 2 badminton, 2 pickleball, 1 basketball court (stable slugs) | catalogue (`scripts/lib/catalogue.ts`) |
-| Bookings within the online booking hours (setting; default 7:00 AM – 10:00 PM) | `src/lib/booking/rules.ts` + DB trigger (both read the `booking` settings row) |
+| Bookings within the online booking hours (setting; default 6:00 AM – 12:00 AM (midnight)) | `src/lib/booking/rules.ts` + DB trigger (both read the `booking` settings row) |
 | 1- or 2-hour bookings, starting on the hour | rules + DB trigger |
 | Price = the court's 1-hour or 2-hour rate-card price, at any time of day | booking engine (`priceForDuration`), computed on the server |
 | No overlapping active bookings on the same court | court row lock + `bookings_no_overlap` EXCLUDE constraint |
@@ -109,7 +111,8 @@ Without Razorpay keys the site works but online booking shows as unavailable. Ad
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | first deploy | creates the first administrator |
 | `CRON_SECRET` | recommended | protects `/api/cron/reminders` (hold expiry, reconciliation, reminders) |
 | `NEXT_PUBLIC_SITE_URL` | production | public URL for metadata and email links |
-| `RESEND_API_KEY`, `EMAIL_FROM` | optional | confirmation, reminder and refund emails |
+| `RESEND_API_KEY`, `EMAIL_FROM` | recommended | PDF receipt to the customer and booking notification to the owner after each verified payment; reminders and refund notices. `EMAIL_FROM` must be on a domain verified in Resend |
+| `BOOKING_NOTIFICATION_EMAIL` | optional | where owner booking notifications go (default `onthesol74@gmail.com`) |
 | `SEED_DEMO_DATA` | demo only | load the demo facility into an empty database |
 
 ## Commands
@@ -118,7 +121,7 @@ Without Razorpay keys the site works but online booking shows as unavailable. Ad
 | --- | --- |
 | `npm run dev` · `build` · `start` | Next.js |
 | `npm run typecheck` · `npm test` | types · unit tests (pure logic) |
-| `TEST_DATABASE_URL=… npm run test:integration` | services against a real, disposable Postgres + a fake Razorpay API |
+| `TEST_DATABASE_URL=… npm run test:integration` | services against a real, disposable Postgres + fake Razorpay and Resend APIs |
 | `E2E_DATABASE_URL=… npx playwright test` | browser tests, desktop and mobile |
 | `npm run db:deploy` | release step: migrations, then first-run setup |
 | `npm run db:migrate` · `db:generate` · `db:studio` | Drizzle |
@@ -140,7 +143,7 @@ src/server/services/     bookings (holds under a court lock), admin, scheduled j
 src/server/payments/     Razorpay client + payment lifecycle
 src/server/auth/         admin sessions (scrypt passwords, revocable sessions)
 src/assets/images/       3D-rendered sports imagery (illustrative)
-src/assets/brand/        the academy's logo emblem (cut from its rate card)
+src/assets/brand/        the academy's original logo (on-the-sol-logo.webp, used unmodified)
 drizzle/                 migrations (0001 EXCLUDE constraint, 0004 archive, 0005 rate card + rules trigger)
 scripts/                 release step, setup, demo seed, admin CLI
 tests/                   integration + Playwright E2E, fake Razorpay API
@@ -175,19 +178,20 @@ These tests don't replace a test-mode payment with real Razorpay keys before goi
   are `[placeholders]` (shown as such on the site and never linked) because the rate card
   doesn't include them. Monthly-plan and coaching "Enquire" buttons use the email (or phone)
   once it is set, and the contact section until then.
-- **Online booking hours** (default 7 AM – 10 PM) — set the confirmed hours in `/admin/courts`.
+- **Online booking hours** (default 6 AM – 12 AM midnight) — set the confirmed hours in `/admin/courts`.
 - **Badminton academy sessions** — the earlier demo closed badminton 5–7 PM; it's no longer
   enforced. If the academy confirms a closure, add it as blocks in `/admin/courts`.
 - **Number of pickleball courts** — the booking system has two; the site doesn't advertise a
   count until it is confirmed.
-- The bracketed sections of the policy pages (cancellation terms, monthly plan terms, facility
-  rules, data retention).
+- The bracketed sections of the policy pages (facility rules, data retention). There is no
+  public cancellation & refund policy (removed on purpose; don't add one without the academy).
 - Rate card values in `/admin/courts` (set from the academy's rate card; verify before launch).
 
 The court images are illustrative 3D renders made for this project, not photos of the
 facility (Court 2's render was recoloured to show its wooden finish); replace them with real
-photography when available (`src/assets/images`). The logo emblem in `src/assets/brand` was cut
-from the rate card image; replace it with the original artwork file when available.
+photography when available (`src/assets/images`). The logo in `src/assets/brand` is the academy's
+original artwork, shown unmodified by `src/components/brand/wordmark.tsx` (on a white tile over
+green backgrounds). The Table Tennis image is an illustrative render too.
 
 ## Upgrading from the academy-management version
 

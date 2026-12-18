@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { can, isAdminOnlyPath, isStaffRole, navFor, type Permission } from "./permissions";
 
-const ADMIN_ONLY: Permission[] = ["bookings.refund", "courts.edit", "hours.edit", "staff.manage", "activity.view"];
+const ADMIN_ONLY: Permission[] = ["bookings.refund", "courts.edit", "hours.edit", "staff.manage", "activity.view", "offers.manage"];
 const SHARED: Permission[] = ["dashboard.view", "bookings.view", "bookings.cancel", "courts.view", "courts.block", "payments.view", "account.password"];
 
 describe("roles and permissions", () => {
@@ -22,7 +22,7 @@ describe("roles and permissions", () => {
   });
 
   it("builds the sidebar from the role", () => {
-    expect(navFor("ADMIN").map((n) => n.label)).toEqual(["Overview", "Bookings", "Courts", "Payments", "Staff Management", "Activity Log", "Account"]);
+    expect(navFor("ADMIN").map((n) => n.label)).toEqual(["Overview", "Bookings", "Courts", "Offers & Discounts", "Payments", "Staff Management", "Activity Log", "Account"]);
     expect(navFor("SUPERVISOR").map((n) => n.label)).toEqual(["Overview", "Bookings", "Courts", "Payments", "Account"]);
     expect(navFor("MANAGER")).toEqual([]);
   });
@@ -31,6 +31,7 @@ describe("roles and permissions", () => {
     expect(isAdminOnlyPath("/admin/staff")).toBe(true);
     expect(isAdminOnlyPath("/admin/activity")).toBe(true);
     expect(isAdminOnlyPath("/admin/activity/anything")).toBe(true);
+    expect(isAdminOnlyPath("/admin/offers/new")).toBe(true);
     expect(isAdminOnlyPath("/admin/staffing")).toBe(false);
     expect(isAdminOnlyPath("/admin/bookings")).toBe(false);
   });

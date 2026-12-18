@@ -12,6 +12,9 @@ const PORT = 3100;
 export const E2E = {
   baseURL: `http://localhost:${PORT}`,
   fakeRazorpay: "http://127.0.0.1:4012",
+  /** Fake Resend: E2E emails never reach real inboxes (the dev server would otherwise read RESEND_API_KEY from .env). */
+  fakeResend: "http://127.0.0.1:4022",
+  resendKey: "re_test_e2e",
   keyId: "rzp_test_E2EKey",
   keySecret: "e2e_key_secret",
   webhookSecret: "e2e_webhook_secret",
@@ -51,6 +54,10 @@ export default defineConfig({
       RAZORPAY_KEY_SECRET: E2E.keySecret,
       RAZORPAY_WEBHOOK_SECRET: E2E.webhookSecret,
       RAZORPAY_API_BASE_URL: `${E2E.fakeRazorpay}/v1`,
+      RESEND_API_KEY: E2E.resendKey,
+      RESEND_API_BASE_URL: E2E.fakeResend,
+      EMAIL_FROM: "On The Sol Sports Academy <bookings@onthesol.test>",
+      BOOKING_NOTIFICATION_EMAIL: "owner@onthesol.test",
     },
   },
 });

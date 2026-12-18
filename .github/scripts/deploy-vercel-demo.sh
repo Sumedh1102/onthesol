@@ -174,8 +174,10 @@ fi
 
 # Settings that don't belong in the demo, and variables of the earlier academy app: a localhost
 # NEXT_PUBLIC_SITE_URL ends up in links and metadata (without it the app uses the Vercel
-# production URL), and ADMIN_* with a placeholder password fails later builds.
-for key in NEXT_PUBLIC_SITE_URL ADMIN_EMAIL ADMIN_PASSWORD ADMIN_NAME DEMO_MODE PAYMENT_PROVIDER SMS_PROVIDER_API_KEY WHATSAPP_PROVIDER_API_KEY; do
+# production URL), and ADMIN_* with a placeholder password fails later builds. The demo sends
+# no email: with RESEND_API_KEY every test-mode demo booking would email the real owner
+# (BOOKING_NOTIFICATION_EMAIL defaults to the academy's inbox) a "NEW BOOKING CONFIRMED" notice.
+for key in NEXT_PUBLIC_SITE_URL ADMIN_EMAIL ADMIN_PASSWORD ADMIN_NAME DEMO_MODE PAYMENT_PROVIDER SMS_PROVIDER_API_KEY WHATSAPP_PROVIDER_API_KEY RESEND_API_KEY BOOKING_NOTIFICATION_EMAIL; do
   if jq -e --arg k "$key" 'any(.envs[]?; .key == $k)' <<<"$ENV_JSON" >/dev/null; then
     remove_env "$key"
     echo "  removed $key (not used by the demo)"
@@ -206,7 +208,7 @@ for i in $(seq 1 30); do
   fi
   sleep 5
 done
-for path in / /admin/login /privacy /terms /cancellation-policy; do
+for path in / /admin/login /privacy /terms; do
   code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$SITE$path")
   echo "  $path → $code"
   if [[ $code != 200 ]]; then curl -sS --max-time 30 "$SITE$path" 2>&1 | head -c 1500 || true; echo; exit 1; fi

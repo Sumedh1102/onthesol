@@ -16,8 +16,10 @@ import { createSession, destroySession, getSession } from "@/server/auth/session
 import { refreshPublicPages } from "@/server/cache";
 import { DomainError } from "@/server/errors";
 import { rateLimit } from "@/server/security";
+import { retryDelivery } from "@/server/notifications/booking";
 import { cancelBooking, createBlock, deleteBlock, refundCancelledBooking, updateBookingHours, updateCourt } from "@/server/services/admin";
-import { formatMinutes } from "@/lib/format";
+import { describeHours } from "@/lib/booking/rules";
+import { COURT_STATUSES } from "@/lib/court-status";
 import { emailSchema, isoDate, uuid } from "@/lib/validation";
 import { formObject, toActionError, type ActionResult } from "./result";
 
@@ -176,6 +178,14 @@ export async function createBlockAction(_prev: ActionResult | null, formData: Fo
   }
 }
 
+/** Re-sends one failed or skipped booking email (customer receipt or owner notification). Sent emails are never re-sent. */
+export async function retryNotificationAction(formData: FormData): Promise<void> {
+  await assertPermission("bookings.view");
+  const id = uuid.parse(formData.get("deliveryId"));
+  await retryDelivery(id);
+  revalidatePath("/admin", "layout");
+}
+
 export async function deleteBlockAction(formData: FormData): Promise<void> {
   const staff = await assertPermission("courts.block");
   const id = uuid.parse(formData.get("blockId"));
@@ -218,7 +228,7 @@ const courtSchema = z.object({
   courtId: uuid,
   description: optionalLine(400),
   surface: optionalLine(80),
-  status: z.enum(["ACTIVE", "MAINTENANCE", "INACTIVE"]),
+  status: z.enum(COURT_STATUSES),
   price1h: hourlyPrice,
   price2h: hourlyPrice,
   monthlyPrice1m: monthlyPrice,
@@ -227,10 +237,42 @@ const courtSchema = z.object({
   monthlyPrice12m: monthlyPrice,
 });
 
+/**
+ * Longer-booking package prices from the form fields price3h, price4h, … (whole rupees, in
+ * order, none missing). Each must be at least the price of one slot fewer: a longer booking
+ * never costs less than a shorter one.
+ */
+function parseLongerPrices(form: Record<string, string>, price2h: number): number[] {
+  const slots = Object.keys(form)
+    .map((k) => /^price(\d+)h$/.exec(k))
+    .filter((m): m is RegExpExecArray => !!m && Number(m[1]) >= 3)
+    .map((m) => Number(m[1]))
+    .sort((a, b) => a - b);
+  const out: number[] = [];
+  let previous = price2h;
+  for (const [i, n] of slots.entries()) {
+    const path = [`price${n}h`];
+    if (n !== i + 3) throw new z.ZodError([{ code: "custom", message: "Prices for longer bookings must be consecutive (3 slots, 4 slots, …).", path: ["longerPrices"], input: undefined }]);
+    const cleaned = (form[`price${n}h`] ?? "").replace(/[,\s₹]/g, "");
+    const value = Number(cleaned);
+    if (!cleaned || !Number.isInteger(value) || value < 1 || value > 1_000_000) {
+      throw new z.ZodError([{ code: "custom", message: "Enter whole rupees (at least ₹1), or remove this price", path, input: undefined }]);
+    }
+    if (value * 100 < previous) {
+      throw new z.ZodError([{ code: "custom", message: `Can't be less than the ${n - 1}-slot price`, path, input: undefined }]);
+    }
+    previous = value * 100;
+    out.push(value * 100);
+  }
+  return out;
+}
+
 export async function updateCourtAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   try {
     const admin = await assertPermission("courts.edit", "Only an administrator can change court prices, status or details.");
-    const { courtId, ...patch } = courtSchema.parse(formObject(formData));
+    const form = formObject(formData);
+    const { courtId, ...base } = courtSchema.parse(form);
+    const patch = { ...base, longerPrices: parseLongerPrices(form, base.price2h) };
     await updateCourt(courtId, patch, admin.id);
     revalidatePath("/admin", "layout");
     refreshPublicPages();
@@ -256,7 +298,7 @@ export async function updateBookingHoursAction(_prev: ActionResult | null, formD
     const { hours, outsideCodes } = await updateBookingHours(input, admin.id);
     revalidatePath("/admin", "layout");
     refreshPublicPages();
-    const range = `${formatMinutes(hours.openMinute)} – ${formatMinutes(hours.closeMinute % (24 * 60))}`;
+    const range = describeHours(hours);
     return {
       ok: true,
       message: outsideCodes.length

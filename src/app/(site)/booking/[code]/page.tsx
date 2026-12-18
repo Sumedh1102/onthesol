@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarPlus, Check, Clock3, Info, RotateCcw, XCircle } from "lucide-react";
+import { CalendarPlus, Check, Clock3, FileDown, Info, RotateCcw, XCircle } from "lucide-react";
 import { BookingStatusPoller } from "@/components/booking/booking-status-poller";
 import { PrintButton } from "@/components/booking/print-button";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
-import { bookingKindLabel } from "@/lib/booking/describe";
+import { bookingKindLabel, bookingPriceRows, bookingSlotsLabel } from "@/lib/booking/describe";
 import { rentalDays } from "@/lib/booking/monthly";
 import { formatDate, formatDateTime, formatDuration, formatMinutes, formatMoney, formatTimeRange } from "@/lib/format";
+import { hourlyPricingLabel } from "@/lib/pricing";
 import { site } from "@/content/site";
 import { PICKLEBALL_NOTICE } from "@/content/sports";
 import { findCustomerBooking } from "@/server/queries/public";
@@ -26,20 +27,24 @@ function viewFor(status: string, refundStatus: string | null | undefined, holdAc
       return {
         tone: "success",
         title: "Booking confirmed",
-        text: `Your payment is verified and the court is yours. ${emailOn ? "A confirmation has been sent to your email." : "Keep this page's link — it's your confirmation."}`,
+        text: `Payment successful — your payment is verified and the court is yours. ${emailOn ? "Your payment receipt has been sent to your email." : "Keep this page's link — it's your confirmation."}`,
       };
     case "PENDING":
     case "PAYMENT_INITIATED":
       return holdActive
-        ? { tone: "pending", title: "Waiting for payment", text: "We're waiting for Razorpay to confirm your payment. This page updates by itself." }
-        : { tone: "ended", title: "Not confirmed", text: "The payment window ended before a payment was confirmed, so the slot was released." };
+        ? { tone: "pending", title: "Payment not confirmed yet", text: "Your slot is held, but this booking isn't confirmed until the payment is verified with Razorpay. This page updates by itself." }
+        : { tone: "ended", title: "Not confirmed", text: "The payment window ended before a payment was confirmed, so the slot was released. Please choose an available slot again." };
     case "EXPIRED":
-      return { tone: "ended", title: "Not confirmed", text: "The payment wasn't completed in time, so the slot was released. If money left your account, it's refunded automatically." };
+      return {
+        tone: "ended",
+        title: "Not confirmed",
+        text: "The payment wasn't completed in time, so the slot was released. If money was deducted from your account, contact us with your booking reference.",
+      };
     case "CANCELLED":
       return {
         tone: "ended",
         title: "Booking cancelled",
-        text: refundStatus === "pending" || refundStatus === "requested" ? "This booking was cancelled and a refund is on its way (usually 5–7 working days)." : "This booking was cancelled.",
+        text: refundStatus === "pending" || refundStatus === "requested" ? "This booking was cancelled and a refund has been requested through Razorpay." : "This booking was cancelled.",
       };
     case "REFUNDED":
       return { tone: "ended", title: "Booking refunded", text: "This booking was cancelled and the payment has been refunded to the original payment method." };
@@ -76,12 +81,25 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
           ["Date", formatDate(booking.date, "long")],
           ["Start time", formatMinutes(booking.startMinute)],
           ["End time", formatMinutes(booking.endMinute)],
-          ["Duration", formatDuration(duration)],
+          ["Number of slots", bookingSlotsLabel(booking)!],
+          ["Total duration", formatDuration(duration)],
+          ["Pricing", hourlyPricingLabel(booking.subtotal, Math.round(duration / 60))],
         ]) as [string, string][]),
     ["Name", booking.customerName],
-    ["Amount", formatMoney(booking.total)],
+    ...bookingPriceRows(booking, { total: booking.discount ? "Final amount paid" : "Amount" }),
   ];
-  if (payment?.status === "PAID" || payment?.status === "REFUNDED") {
+  if (view.tone !== "success" && payment && payment.status !== "PAID" && payment.status !== "REFUNDED") {
+    rows.push(["Payment status", payment.status === "FAILED" ? "Last attempt failed" : holdActive ? "Awaiting payment" : "Not completed"]);
+  }
+  const receiptReady = view.tone === "success" && payment?.status === "PAID" && !!payment.providerPaymentId;
+  if (receiptReady) {
+    rows.push(
+      ["Payment status", "Payment successful"],
+      ["Receipt number", payment.receiptNumber],
+      ["Payment ID", `${payment.providerPaymentId}${payment.paidAt ? ` · ${formatDateTime(payment.paidAt)}` : ""}`],
+      ...(booking.customerEmail ? ([["Email", booking.customerEmail]] as [string, string][]) : []),
+    );
+  } else if (payment?.status === "PAID" || payment?.status === "REFUNDED") {
     rows.push(["Payment", `${payment.providerPaymentId ?? payment.receiptNumber}${payment.paidAt ? ` · ${formatDateTime(payment.paidAt)}` : ""}`]);
   }
 
@@ -112,7 +130,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
             <p className={view.tone === "success" ? "mt-3 max-w-xl text-ink-muted" : "mt-3 max-w-xl text-muted"}>{view.text}</p>
             {view.tone === "pending" ? (
               <div className="mt-4">
-                <BookingStatusPoller code={booking.code} token={token} status={booking.status} />
+                <BookingStatusPoller code={booking.code} token={token} status={booking.status} payable={holdActive && !!payment} />
               </div>
             ) : null}
           </div>
@@ -157,6 +175,11 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
           <div className="no-print flex flex-col gap-3 border-t border-line bg-paper px-6 py-5 sm:flex-row sm:flex-wrap sm:px-10">
             {view.tone === "success" ? (
               <>
+                {receiptReady ? (
+                  <a href={`/api/bookings/${booking.code}/receipt?t=${encodeURIComponent(token)}`} download className={buttonClass({ variant: "primary" })}>
+                    <FileDown className="size-4" /> Download payment receipt (PDF)
+                  </a>
+                ) : null}
                 <a href={`/api/bookings/${booking.code}/ics?t=${encodeURIComponent(token)}`} className={buttonClass({ variant: "dark" })}>
                   <CalendarPlus className="size-4" /> Add to calendar
                 </a>
@@ -168,7 +191,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
                 "Book another court"
               ) : (
                 <>
-                  <RotateCcw className="size-4" /> Book a court
+                  <RotateCcw className="size-4" /> {view.tone === "pending" ? "Choose another slot" : "Book a court"}
                 </>
               )}
             </Link>
@@ -176,10 +199,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
         </div>
 
         <p className="mt-6 text-center text-sm text-muted">
-          Keep this page&apos;s link to come back to your booking. Need help? Contact {site.name} with reference <span className="font-semibold text-ink">{booking.code}</span>.{" "}
-          <Link href="/cancellation-policy" className="underline underline-offset-2 hover:text-ink">
-            Cancellation &amp; refund policy
-          </Link>
+          Keep this page&apos;s link to come back to your booking. Need help? Contact {site.name} with reference <span className="font-semibold text-ink">{booking.code}</span>.
         </p>
       </div>
     </div>

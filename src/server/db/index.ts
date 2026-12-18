@@ -2,6 +2,7 @@ import "server-only";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./schema";
+import { normalizeDatabaseUrl } from "./url";
 
 export type Database = NodePgDatabase<typeof schema>;
 export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -18,7 +19,7 @@ function createPool() {
   // connections go quickly. Use your provider's pooled URL (e.g. Neon "-pooler") there.
   const serverless = !!process.env.VERCEL;
   return new Pool({
-    connectionString,
+    connectionString: normalizeDatabaseUrl(connectionString),
     max: Number(process.env.DATABASE_POOL_MAX ?? (serverless ? 5 : 10)),
     idleTimeoutMillis: serverless ? 5_000 : 30_000,
     connectionTimeoutMillis: 10_000,

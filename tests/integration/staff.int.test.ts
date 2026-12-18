@@ -208,14 +208,23 @@ describe("server-side permissions (direct action calls)", () => {
           monthlyPrice3m: String((court.monthlyPrice3m ?? 1_800_000) / 100),
           monthlyPrice6m: String((court.monthlyPrice6m ?? 3_600_000) / 100),
           monthlyPrice12m: String((court.monthlyPrice12m ?? 7_200_000) / 100),
+          // Longer-booking packages, as the court form sends them (3 slots = ₹1,350 → ₹1,400; 4 slots ₹1,700).
+          price3h: String(court.longerPrices[0]! / 100 + 50),
+          price4h: "1700",
         }),
       );
       expect(result.ok).toBe(true);
+      expect((await courtRow()).longerPrices).toEqual([court.longerPrices[0]! + 5_000, 170_000]);
+      // A longer package can't cost less than a shorter one, and packages can't skip a length.
+      const cheaper = await actions.updateCourtAction(null, form({ courtId: court.id, description: "", surface: "", status: "ACTIVE", price1h: "500", price2h: "900", price3h: "800", monthlyPrice1m: "", monthlyPrice3m: "", monthlyPrice6m: "", monthlyPrice12m: "" }));
+      expect(cheaper).toMatchObject({ ok: false, fieldErrors: { price3h: [expect.stringContaining("2-slot")] } });
+      const gap = await actions.updateCourtAction(null, form({ courtId: court.id, description: "", surface: "", status: "ACTIVE", price1h: "500", price2h: "900", price4h: "1800", monthlyPrice1m: "", monthlyPrice3m: "", monthlyPrice6m: "", monthlyPrice12m: "" }));
+      expect(gap).toMatchObject({ ok: false });
       const actionsLogged = (await activity()).map((e) => e.action);
       expect(actionsLogged).toEqual(expect.arrayContaining(["court.update", "court.price_hourly_changed", "court.price_monthly_changed", "court.status_changed"]));
       expect((await activity("court.price_hourly_changed"))[0]).toMatchObject({ actorId: admin.id, actorRole: "ADMIN" });
     } finally {
-      await db.update(courts).set({ price1h: court.price1h, price2h: court.price2h, monthlyPrice1m: court.monthlyPrice1m, monthlyPrice3m: court.monthlyPrice3m, monthlyPrice6m: court.monthlyPrice6m, monthlyPrice12m: court.monthlyPrice12m, status: court.status }).where(eq(courts.id, court.id));
+      await db.update(courts).set({ price1h: court.price1h, price2h: court.price2h, monthlyPrice1m: court.monthlyPrice1m, monthlyPrice3m: court.monthlyPrice3m, monthlyPrice6m: court.monthlyPrice6m, monthlyPrice12m: court.monthlyPrice12m, longerPrices: court.longerPrices, status: court.status }).where(eq(courts.id, court.id));
     }
   });
 });

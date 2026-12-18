@@ -1,5 +1,6 @@
 /** Human descriptions of when a booking takes place, for hourly bookings and monthly rentals alike. */
-import { formatDate, formatPeriod, formatTimeRange } from "@/lib/format";
+import { formatDate, formatMoney, formatPeriod, formatTimeRange } from "@/lib/format";
+import { formatPercent } from "@/lib/offers";
 
 export type BookingWhen = { kind?: "HOURLY" | "MONTHLY" | string; date: string; endDate?: string | null; planMonths?: number | null; startMinute: number; endMinute: number };
 
@@ -26,4 +27,27 @@ export function bookingKindLabel(b: Pick<BookingWhen, "kind" | "planMonths">): s
 /** One line: "Badminton Court 1 · Tue, 5 Jan · 7:00 AM – 8:00 AM". */
 export function bookingSummary(courtName: string, b: BookingWhen): string {
   return `${courtName} · ${bookingDateLabel(b)} · ${bookingTimeLabel(b)}`;
+}
+
+/** "3 slots (3 hours)" for an hourly booking; null for monthly rentals. */
+export function bookingSlotsLabel(b: Pick<BookingWhen, "kind" | "startMinute" | "endMinute">): string | null {
+  if (isMonthlyBooking(b)) return null;
+  const slots = Math.round((b.endMinute - b.startMinute) / 60);
+  return `${slots} ${slots === 1 ? "slot" : "slots"} (${slots} ${slots === 1 ? "hour" : "hours"})`;
+}
+
+export type BookingAmounts = { subtotal: number; discount: number; total: number; offerName?: string | null; offerDiscountBps?: number | null };
+
+/**
+ * The stored price breakdown of a booking: base amount, the offer discount (when there was one)
+ * and the amount charged. Older bookings without a discount show just the amount.
+ */
+export function bookingPriceRows(b: BookingAmounts, labels: { total?: string } = {}): [string, string][] {
+  if (!b.discount) return [[labels.total ?? "Amount", formatMoney(b.total)]];
+  const offer = b.offerName ? `${b.offerName}${b.offerDiscountBps ? ` (${formatPercent(b.offerDiscountBps)} OFF)` : ""}` : "Discount";
+  return [
+    ["Base amount", formatMoney(b.subtotal)],
+    [offer, `−${formatMoney(b.discount)}`],
+    [labels.total ?? "Final amount", formatMoney(b.total)],
+  ];
 }

@@ -5,6 +5,7 @@ import { BlockForm, CourtSettingsForm, DeleteBlockButton } from "@/components/ad
 import { PageHeader, Panel } from "@/components/admin/page-header";
 import { ScheduleGrid } from "@/components/admin/schedule-grid";
 import { Badge } from "@/components/ui/badge";
+import { COURT_STATUS_LABEL } from "@/lib/court-status";
 import { buttonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
@@ -35,7 +36,7 @@ export default async function AdminCourtPage({ params, searchParams }: PageProps
       <Link href="/admin/courts" className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-ink">
         <ArrowLeft className="size-4" /> Courts
       </Link>
-      <PageHeader eyebrow={sport.name} title={court.name} actions={<Badge tone={court.status === "ACTIVE" ? "success" : "warning"}>{court.status === "ACTIVE" ? "Active" : court.status === "MAINTENANCE" ? "Maintenance" : "Inactive"}</Badge>} />
+      <PageHeader eyebrow={sport.name} title={court.name} actions={<Badge tone={court.status === "ACTIVE" ? "success" : "warning"}>{COURT_STATUS_LABEL[court.status]}</Badge>} />
 
       <Panel
         title={formatDate(date, "long")}
@@ -100,13 +101,14 @@ export default async function AdminCourtPage({ params, searchParams }: PageProps
                 <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line">
                   {(
                     [
-                      ["1 hour", court.price1h],
-                      ["2 hours", court.price2h],
+                      ["1 slot (1 hour)", court.price1h],
+                      ["2 slots (2 hours)", court.price2h],
+                      ...court.longerPrices.map((p, i) => [`${i + 3} slots (${i + 3} hours)`, p] as const),
                       ["Monthly · 1 month", court.monthlyPrice1m],
                       ["Monthly · 3 months", court.monthlyPrice3m],
                       ["Monthly · 6 months", court.monthlyPrice6m],
                       ["Monthly · 12 months", court.monthlyPrice12m],
-                    ] as const
+                    ] as (readonly [string, number | null])[]
                   ).map(([label, value]) => (
                     <div key={label} className="bg-white px-4 py-3">
                       <dt className="text-xs text-subtle">{label}</dt>

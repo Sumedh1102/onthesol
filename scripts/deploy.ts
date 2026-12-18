@@ -11,13 +11,14 @@ import { count, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../src/server/db/schema";
+import { normalizeDatabaseUrl } from "../src/server/db/url";
 import { DEMO_MARKER, DEMO_VERSION, seedDemo } from "./lib/demo-seed";
 import { runMigrations } from "./lib/migrate";
 import { setupProduction } from "./lib/setup";
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not set.");
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+  const pool = new Pool({ connectionString: normalizeDatabaseUrl(process.env.DATABASE_URL), max: 2 });
   const db = drizzle(pool, { schema });
   try {
     console.log("⏳ Applying migrations…");

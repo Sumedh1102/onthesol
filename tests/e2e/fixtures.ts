@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { test as base, expect, type Page } from "@playwright/test";
+import { Pool } from "pg";
 import { fakePay } from "../fake-razorpay";
 import { E2E } from "../../playwright.config";
 
@@ -19,7 +20,7 @@ window.Razorpay.prototype.open = function () {
   el.setAttribute("aria-label", "Razorpay Checkout (test double)");
   el.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:#fff;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;font:16px sans-serif";
   el.innerHTML = '<p>Test checkout · <span data-amount>' + o.amount + '</span> ' + o.currency + ' · <span data-order>' + o.order_id + '</span> · key <span data-key>' + o.key + '</span></p>' +
-    '<button id="rzp-pay">Pay</button><button id="rzp-fail">Fail attempt</button><button id="rzp-close">Close</button>';
+    '<button id="rzp-pay">Pay</button><button id="rzp-fail">Fail attempt</button><button id="rzp-pay-lost">Pay, callback lost</button><button id="rzp-close">Close</button>';
   document.body.appendChild(el);
   el.querySelector("#rzp-pay").onclick = async function () {
     var r = await window.__fakePay(o.order_id, "captured");
@@ -28,7 +29,14 @@ window.Razorpay.prototype.open = function () {
   };
   el.querySelector("#rzp-fail").onclick = async function () {
     await window.__fakePay(o.order_id, "failed");
-    if (self.handlers["payment.failed"]) self.handlers["payment.failed"]({ error: { description: "Your card was declined." } });
+    if (self.handlers["payment.failed"]) self.handlers["payment.failed"]({ error: { code: "BAD_REQUEST_ERROR", reason: "card_declined", source: "issuer", step: "payment_authorization", description: "Your card was declined." } });
+  };
+  // The payment goes through at Razorpay, but the browser never gets the success callback
+  // (tab lost connection, phone switched apps): only the window closes.
+  el.querySelector("#rzp-pay-lost").onclick = async function () {
+    await window.__fakePay(o.order_id, "captured");
+    el.remove();
+    o.modal && o.modal.ondismiss && o.modal.ondismiss();
   };
   el.querySelector("#rzp-close").onclick = function () { el.remove(); o.modal && o.modal.ondismiss && o.modal.ondismiss(); };
 };`;
@@ -62,16 +70,38 @@ export function webhookSignature(body: string) {
   return createHmac("sha256", E2E.webhookSecret).update(body).digest("hex");
 }
 
-/** Steps 1–5 of the booking wizard. */
-export async function chooseSlot(page: Page, opts: { sport: string; court: string; date: string; duration: "1 hour" | "2 hours"; start: string }) {
+/** "6:00 PM" → minutes from midnight. */
+function toMinutes(time: string) {
+  const m = /^(\d{1,2}):(\d{2}) (AM|PM)$/.exec(time);
+  if (!m) throw new Error(`Bad time: ${time}`);
+  return ((Number(m[1]) % 12) + (m[3] === "PM" ? 12 : 0)) * 60 + Number(m[2]);
+}
+
+/**
+ * Clicks slot boxes to select `slots` hours from `start`: the first hour, then the last one
+ * (the hours in between are added). Nothing may be selected yet.
+ */
+export async function pickSlots(page: Page, start: string, slots: number) {
+  const grid = page.locator("#book").getByRole("list", { name: "Time slots" });
+  const box = (minute: number) => grid.locator(`[data-start="${minute}"]`);
+  const first = toMinutes(start);
+  await expect(box(first)).toBeEnabled();
+  await box(first).click();
+  if (slots > 1) await box(first + (slots - 1) * 60).click();
+  for (let i = 0; i < slots; i++) await expect(box(first + i * 60)).toHaveAttribute("aria-pressed", "true");
+}
+
+/**
+ * Sport → Court → Date → Time slots (clicked). On a sport's own page (/book/<sport>) the sport
+ * is fixed and its step is skipped.
+ */
+export async function chooseSlot(page: Page, opts: { sport: string; court: string; date: string; slots: number; start: string }) {
   const book = page.locator("#book");
-  await book.getByRole("group", { name: "Sport" }).getByRole("button", { name: new RegExp(opts.sport, "i") }).click();
+  const sports = book.getByRole("group", { name: "Sport" });
+  if (await sports.count()) await sports.getByRole("button", { name: new RegExp(opts.sport, "i") }).click();
   await book.getByRole("group", { name: "Court" }).getByRole("button", { name: new RegExp(opts.court) }).click();
   await book.locator(`[data-date="${opts.date}"]`).click();
-  await book.getByRole("group", { name: "Duration" }).getByRole("button", { name: opts.duration }).click();
-  const slot = book.getByRole("button", { name: new RegExp(`^${opts.start.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} to`) });
-  await expect(slot).toBeEnabled();
-  await slot.click();
+  await pickSlots(page, opts.start, opts.slots);
 }
 
 export async function fillDetails(page: Page, who = { name: "Asha Verma", email: "asha@example.com", phone: "98765 43210" }) {
@@ -82,4 +112,14 @@ export async function fillDetails(page: Page, who = { name: "Asha Verma", email:
   await dialog.getByLabel("Mobile number").fill(who.phone);
   await page.getByRole("button", { name: "Review booking" }).click();
   await expect(page.getByRole("dialog", { name: "Review booking" })).toBeVisible();
+}
+
+/**
+ * Every test books from the same IP, and POST /api/bookings allows 12 per IP per 10 minutes:
+ * start a test that books with a fresh booking rate-limit window.
+ */
+export async function freshBookingWindow() {
+  const pool = new Pool({ connectionString: process.env.E2E_DATABASE_URL, max: 1 });
+  await pool.query("DELETE FROM rate_limits WHERE key LIKE 'booking:%'");
+  await pool.end();
 }

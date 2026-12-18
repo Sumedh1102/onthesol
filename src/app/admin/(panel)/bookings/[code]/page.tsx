@@ -5,12 +5,21 @@ import { CancelBookingForm, RefundForm } from "@/components/admin/booking-action
 import { PageHeader, Panel } from "@/components/admin/page-header";
 import { Alert } from "@/components/ui/field";
 import { BookingStatusBadge, PaymentStatusBadge } from "@/components/admin/status-badge";
-import { bookingKindLabel } from "@/lib/booking/describe";
+import { bookingKindLabel, bookingPriceRows, bookingSlotsLabel } from "@/lib/booking/describe";
 import { rentalDays } from "@/lib/booking/monthly";
 import { formatDate, formatDateTime, formatDuration, formatMinutes, formatMoney } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { requireStaff } from "@/server/auth/guards";
 import { getBookingDetail } from "@/server/queries/admin";
+import { retryNotificationAction } from "@/server/actions/admin";
+import { bookingDeliveries } from "@/server/notifications/booking";
+import { NOTIFICATION_KIND } from "@/lib/receipt";
+import { Badge } from "@/components/ui/badge";
+
+const DELIVERY_LABELS: Record<string, string> = {
+  [NOTIFICATION_KIND.customerReceipt]: "Customer receipt",
+  [NOTIFICATION_KIND.ownerNotification]: "Owner notification",
+};
 
 export async function generateMetadata({ params }: PageProps<"/admin/bookings/[code]">) {
   return { title: `Booking ${(await params).code}` };
@@ -34,6 +43,7 @@ export default async function AdminBookingPage({ params, searchParams }: PagePro
   const paid = d.payments.find((p) => p.status === "PAID");
   const refundable = paid && (!paid.refundStatus || paid.refundStatus === "failed") && paid.provider === "razorpay";
   const latest = d.payments[0];
+  const deliveries = await bookingDeliveries(b.id);
 
   const details: [string, string][] = [
     ["Sport", sport.name],
@@ -49,9 +59,10 @@ export default async function AdminBookingPage({ params, searchParams }: PagePro
           ["Date", formatDate(b.date, "long")],
           ["Start", formatMinutes(b.startMinute)],
           ["End", formatMinutes(b.endMinute)],
+          ["Slots", bookingSlotsLabel(b)!],
           ["Duration", formatDuration(b.endMinute - b.startMinute)],
         ]) as [string, string][]),
-    ["Amount", formatMoney(b.total)],
+    ...bookingPriceRows(b, { total: "Amount charged" }),
     ["Source", b.source === "ONLINE" ? "Online" : b.source === "WALK_IN" ? "Walk-in" : "Admin"],
     ["Created", formatDateTime(b.createdAt)],
     ["Confirmed", b.confirmedAt ? formatDateTime(b.confirmedAt) : "—"],
@@ -153,6 +164,36 @@ export default async function AdminBookingPage({ params, searchParams }: PagePro
                 <p className="text-sm text-muted">This booking is no longer active but its payment hasn&apos;t been refunded.</p>
                 <RefundForm bookingId={b.id} amount={paid.amount} />
               </div>
+            </Panel>
+          ) : null}
+
+          {deliveries.length ? (
+            <Panel title="Emails">
+              <ul className="divide-y divide-line text-sm">
+                {deliveries.map((n) => (
+                  <li key={n.id} className="space-y-1 px-5 py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold">{DELIVERY_LABELS[n.kind ?? ""] ?? n.kind}</span>
+                      <Badge tone={n.status === "SENT" ? "success" : n.status === "FAILED" ? "danger" : "warning"}>{n.status}</Badge>
+                    </div>
+                    <p className="break-all text-muted">To {n.recipient}</p>
+                    <p className="text-xs text-subtle">
+                      {n.attempts} {n.attempts === 1 ? "attempt" : "attempts"}
+                      {n.sentAt ? ` · sent ${formatDateTime(n.sentAt)}` : n.lastAttemptAt ? ` · last tried ${formatDateTime(n.lastAttemptAt)}` : ""}
+                      {n.providerMessageId ? ` · Resend ${n.providerMessageId}` : ""}
+                    </p>
+                    {n.error && n.status !== "SENT" ? <p className="text-muted">{n.error}</p> : null}
+                    {n.status === "FAILED" || n.status === "SKIPPED" ? (
+                      <form action={retryNotificationAction}>
+                        <input type="hidden" name="deliveryId" value={n.id} />
+                        <button type="submit" className="mt-1 text-sm font-semibold text-neon-ink hover:underline">
+                          Retry sending
+                        </button>
+                      </form>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
             </Panel>
           ) : null}
 
