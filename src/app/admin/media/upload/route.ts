@@ -3,7 +3,7 @@ import { IMAGE_TYPES, isGalleryPathname, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, media
 import { assertPermission } from "@/server/auth/guards";
 import { DomainError } from "@/server/errors";
 import { assertSameOrigin, errorResponse, json, readJson } from "@/server/http";
-import { isMediaStorageConfigured } from "@/server/services/media";
+import { blobToken, isMediaStorageConfigured } from "@/server/services/media";
 
 /**
  * Issues short-lived client tokens for direct browser → Vercel Blob uploads from /admin/media
@@ -24,6 +24,7 @@ export async function POST(request: Request): Promise<Response> {
     if (body?.type !== "blob.generate-client-token") throw new DomainError("Unsupported request.");
 
     const result = await handleUpload({
+      token: blobToken(),
       body,
       request,
       onBeforeGenerateToken: async (pathname, clientPayload) => {

@@ -36,7 +36,7 @@ async function signInAs(user: { id: string; role: string }) {
   await createSession(user as Parameters<typeof createSession>[0]);
 }
 /** A file in the store, as a browser upload would leave it. */
-const stored = (pathname: string, contentType = "image/webp", body: Buffer = WEBP) => put(pathname, body, { access: "public", contentType, addRandomSuffix: true });
+const stored = (pathname: string, contentType = "image/webp", body: Buffer = WEBP) => put(pathname, body, { access: "public", contentType, addRandomSuffix: true, token: process.env.BLOB_READ_WRITE_TOKEN });
 const blobs = async () => ((await (await fetch(`${FAKE}/__test/state`)).json()) as { blobs: { pathname: string }[] }).blobs.map((b) => b.pathname);
 const tokenRequest = (pathname: string, contentType: string, origin = "http://localhost:3000") =>
   uploadToken(
@@ -125,6 +125,25 @@ describe("media gallery", () => {
     expect((await listMedia()).map((i) => i.id)).toEqual([two.id]);
     expect(await blobs()).not.toContain(one.pathname);
     expect(await blobs()).toContain(two.pathname);
+  });
+
+  it("uses the read-write token even when Vercel also provides OIDC and another store's BLOB_STORE_ID", async () => {
+    // On Vercel, BLOB_STORE_ID can name a different (private) store; without an explicit token the
+    // SDK would prefer OIDC with that store.
+    process.env.BLOB_STORE_ID = "store_someotherprivatestore";
+    process.env.VERCEL_OIDC_TOKEN = "header.eyJleHAiOjk5OTk5OTk5OTl9.signature";
+    try {
+      await signInAs(await makeUser("ADMIN"));
+      expect((await tokenRequest("gallery/photos/court.webp", "image/webp")).status).toBe(200);
+      const a = await stored("gallery/photos/hall.webp");
+      const saved = await actions.registerMediaAction({ url: a.url, width: null, height: null, caption: null, altText: null, publish: true });
+      expect(saved.ok).toBe(true);
+      expect((await actions.deleteMediaAction(null, form({ mediaId: (saved as { data: { id: string } }).data.id }))).ok).toBe(true);
+      expect(await blobs()).not.toContain(a.pathname);
+    } finally {
+      delete process.env.BLOB_STORE_ID;
+      delete process.env.VERCEL_OIDC_TOKEN;
+    }
   });
 
   it("refuses every media action to a supervisor", async () => {

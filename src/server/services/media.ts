@@ -19,6 +19,15 @@ export function isMediaStorageConfigured(): boolean {
   return !!process.env.BLOB_READ_WRITE_TOKEN?.trim();
 }
 
+/**
+ * Every Blob call passes the read-write token explicitly. On Vercel the SDK otherwise prefers
+ * OIDC with BLOB_STORE_ID, which can name a different (e.g. private) store than the public one
+ * the gallery uploads to.
+ */
+export function blobToken() {
+  return process.env.BLOB_READ_WRITE_TOKEN?.trim() || undefined;
+}
+
 function assertStorage() {
   if (!isMediaStorageConfigured()) throw new DomainError("Media storage isn't connected yet. Set BLOB_READ_WRITE_TOKEN on the server (see the deployment guide).");
 }
@@ -68,18 +77,18 @@ export async function registerMedia(input: RegisterMediaInput, actorId: string):
   assertStorage();
   let blob: Awaited<ReturnType<typeof head>>;
   try {
-    blob = await head(input.url);
+    blob = await head(input.url, { token: blobToken() });
   } catch {
     throw new DomainError("That upload couldn't be found in media storage. Please upload it again.", "NOT_FOUND", 404);
   }
   if (!isGalleryPathname(blob.pathname)) throw new DomainError("That file wasn't uploaded through the media gallery.");
   const kind = mediaKindOf(blob.contentType);
   if (!kind) {
-    await del(blob.url).catch(() => undefined);
+    await del(blob.url, { token: blobToken() }).catch(() => undefined);
     throw new DomainError("Only JPG, PNG, WebP or AVIF photos and MP4 or WebM videos can be added.");
   }
   if (blob.size <= 0 || blob.size > maxBytesFor(kind)) {
-    await del(blob.url).catch(() => undefined);
+    await del(blob.url, { token: blobToken() }).catch(() => undefined);
     throw new DomainError("That file is too large for the gallery.");
   }
   const dim = (n: number | null) => (n && Number.isInteger(n) && n > 0 && n <= 20_000 ? n : null);
@@ -147,7 +156,7 @@ export async function deleteMedia(id: string, actorId: string) {
   if (!row) throw new DomainError("That item no longer exists.", "NOT_FOUND", 404);
   if (isMediaStorageConfigured()) {
     try {
-      await del(row.url);
+      await del(row.url, { token: blobToken() });
     } catch (err) {
       console.error("[media] couldn't delete the file from storage", err);
       throw new DomainError("The file couldn't be removed from storage. Please try again.");
