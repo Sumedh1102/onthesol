@@ -1,14 +1,15 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/server/db";
-import { bookings, courts, notificationDeliveries, payments, sports } from "@/server/db/schema";
+import { bookings, cashRefunds, courts, notificationDeliveries, payments, sports } from "@/server/db/schema";
 import { site } from "@/content/site";
 import { NOTIFICATION_KIND, buildReceipt, receiptFileName, type Receipt, type ReceiptSource } from "@/lib/receipt";
 import { EMAIL_PROVIDER, deliverEmail, type DeliveryResult } from "@/server/email";
 import { renderReceiptPdf } from "@/server/receipts/pdf";
 import { bookingAccessToken } from "@/server/security";
 import { bookingNotificationEmail, dedupeKey } from "./config";
-import { customerReceiptEmail, ownerNotificationEmail } from "./templates";
+import { bookingDateLabel, bookingTimeLabel } from "@/lib/booking/describe";
+import { bookingCancelledEmail, cashRefundCompletedEmail, customerReceiptEmail, ownerNotificationEmail, type CancellationNotice } from "./templates";
 
 /**
  * Receipt emails for paid bookings.
@@ -136,9 +137,98 @@ async function finish(id: string, result: DeliveryResult, extra: Partial<typeof 
     .where(eq(notificationDeliveries.id, id));
 }
 
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Cancellation notices (paid booking cancelled by the academy, cash refund) */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+const CANCELLATION_KINDS = new Set<string>([NOTIFICATION_KIND.bookingCancelled, NOTIFICATION_KIND.cashRefundCompleted]);
+
+/** The cancelled booking and its cash refund as the customer email describes them, or null. */
+async function cancellationNotice(bookingId: string): Promise<{ notice: CancellationNotice; email: string | null } | null> {
+  const [row] = await db
+    .select({ b: bookings, r: cashRefunds, court: courts.name, sport: sports.name })
+    .from(cashRefunds)
+    .innerJoin(bookings, eq(bookings.id, cashRefunds.bookingId))
+    .innerJoin(courts, eq(courts.id, bookings.courtId))
+    .innerJoin(sports, eq(sports.id, bookings.sportId))
+    .where(eq(cashRefunds.bookingId, bookingId))
+    .limit(1);
+  if (!row || row.b.status !== "CANCELLED") return null;
+  return {
+    email: row.b.customerEmail,
+    notice: {
+      bookingCode: row.b.code,
+      customerName: row.b.customerName,
+      sportName: row.sport,
+      courtName: row.court,
+      dateLabel: bookingDateLabel(row.b, "long"),
+      timeLabel: bookingTimeLabel(row.b),
+      amountPaid: row.r.originalAmount,
+      reason: row.r.reason,
+      refund: { amount: row.r.amount, status: row.r.status, refundedOn: row.r.refundedOn },
+    },
+  };
+}
+
+async function sendCancellation(row: Delivery): Promise<DeliveryResult> {
+  const data = row.bookingId ? await cancellationNotice(row.bookingId) : null;
+  let result: DeliveryResult;
+  let subject = row.subject ?? "";
+  if (!data) result = { status: "SKIPPED", error: "Booking is not a cancelled booking with a cash refund" };
+  else if (!data.email) result = { status: "SKIPPED", error: "No customer email address on this booking" };
+  else if (row.kind === NOTIFICATION_KIND.cashRefundCompleted && data.notice.refund.status !== "COMPLETED") result = { status: "SKIPPED", error: "The cash refund is not completed" };
+  else {
+    const code = data.notice.bookingCode;
+    const bookingUrl = `${site.url}/booking/${code}?t=${bookingAccessToken(code)}`;
+    const email = row.kind === NOTIFICATION_KIND.cashRefundCompleted ? cashRefundCompletedEmail(data.notice, { bookingUrl }) : bookingCancelledEmail(data.notice, { bookingUrl });
+    subject = email.subject;
+    result = await deliverEmail({ to: data.email, ...email, replyTo: site.contact.email, idempotencyKey: row.dedupeKey ?? undefined });
+  }
+  await finish(row.id, result, { recipient: (data?.email || row.recipient).slice(0, 180), subject: subject.slice(0, 200) });
+  if (result.status === "FAILED") console.error(`[notifications] ${row.kind} for booking ${row.bookingId} failed: ${result.error}`);
+  return result;
+}
+
+/**
+ * Queues and sends a customer notice about a cancelled paid booking: BOOKING_CANCELLED when it is
+ * cancelled, CASH_REFUND_COMPLETED when the cash is handed over. One delivery per cash refund and
+ * kind (a FAILED one is retried like receipts). Never throws: the cancellation stands regardless.
+ */
+export async function sendCancellationNotice(cashRefundId: string, kind: typeof NOTIFICATION_KIND.bookingCancelled | typeof NOTIFICATION_KIND.cashRefundCompleted): Promise<void> {
+  try {
+    const [refund] = await db
+      .select({ bookingId: cashRefunds.bookingId, paymentId: cashRefunds.paymentId, email: bookings.customerEmail })
+      .from(cashRefunds)
+      .innerJoin(bookings, eq(bookings.id, cashRefunds.bookingId))
+      .where(eq(cashRefunds.id, cashRefundId))
+      .limit(1);
+    if (!refund) return;
+    const [row] = await db
+      .insert(notificationDeliveries)
+      .values({
+        channel: "EMAIL",
+        provider: EMAIL_PROVIDER,
+        kind,
+        dedupeKey: `${kind}:${cashRefundId}`,
+        bookingId: refund.bookingId,
+        paymentId: refund.paymentId,
+        status: "QUEUED",
+        recipient: (refund.email ?? "(no email on booking)").slice(0, 180),
+      })
+      .onConflictDoNothing({ target: notificationDeliveries.dedupeKey })
+      .returning({ id: notificationDeliveries.id });
+    if (!row) return;
+    const claimed = await claim(row.id);
+    if (claimed) await send(claimed);
+  } catch (err) {
+    console.error("[notifications] could not send cancellation notice", cashRefundId, err);
+  }
+}
+
 /** Sends one claimed delivery and records the outcome. Never throws. */
 async function send(row: Delivery, doc?: ReceiptDocument): Promise<DeliveryResult> {
   try {
+    if (row.kind && CANCELLATION_KINDS.has(row.kind)) return await sendCancellation(row);
     if (!row.paymentId) {
       const result = { status: "SKIPPED" as const, error: "Payment record no longer exists" };
       await finish(row.id, result);

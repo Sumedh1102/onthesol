@@ -1,11 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/server/db";
-import { bookings, courts, payments, settings, sports } from "@/server/db/schema";
+import { bookingEvents, bookings, cashRefunds, courts, payments, settings, sports } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
 import { addDays, todayInTz } from "@/lib/time";
 import { createBookingHold, expireStaleHolds, getAvailability, releaseHold } from "@/server/services/bookings";
-import { cancelBooking, createBlock, updateBookingHours, updateCourt } from "@/server/services/admin";
+import { cancelBooking, cancelPaidBooking, completeCashRefund, createBlock, recordCashRefund, refundCancelledBooking, updateBookingHours, updateCourt } from "@/server/services/admin";
 import { checkoutSignature } from "@/server/payments/razorpay";
 import { checkBookingPayment, reconcilePayments, recordCapture, recordFailure, releaseUnpaidHold, resumeCheckout, startCheckout, verifyCheckout } from "@/server/payments/service";
 import { fakePay } from "../fake-razorpay";
@@ -62,7 +62,7 @@ afterAll(async () => {
   await (globalThis as { __smashpointPool?: { end(): Promise<void> } }).__smashpointPool?.end();
 });
 
-/** The published rate card, in paise: [1 hour, 2 hours]. */
+/** The catalogue rates as stored, in paise: [hourly rate, legacy 2-hour package (stored, no longer charged)]. */
 const RATES: Record<string, [number, number]> = {
   "badminton-court-1": [50_000, 90_000],
   "badminton-court-2": [40_000, 70_000],
@@ -178,15 +178,14 @@ describe("rate card — prices computed by the server", () => {
     }
   });
 
-  it("charges each court's two-hour package price, not twice the hourly price", async () => {
-    for (const [slug, [oneHour, twoHours]] of BOOKABLE_RATES) {
+  it("charges the same hourly rate for every hour: 2 hours cost twice the hourly rate", async () => {
+    for (const [slug, [oneHour]] of BOOKABLE_RATES) {
       const b = await hold(slug, 10 * H, 120);
-      expect(b.total).toBe(twoHours);
-      expect(b.total).toBeLessThan(oneHour * 2);
-      expect(b.subtotal).toBe(twoHours);
+      expect(b.total).toBe(oneHour * 2);
+      expect(b.subtotal).toBe(oneHour * 2);
       expect(b.discount).toBe(0);
-      const evening = await hold(slug, 17 * H, 120); // 5–7 PM
-      expect(evening.total).toBe(twoHours);
+      const evening = await hold(slug, 17 * H, 180); // 5–8 PM
+      expect(evening.total).toBe(oneHour * 3);
     }
   });
 
@@ -194,7 +193,7 @@ describe("rate card — prices computed by the server", () => {
     for (const duration of [60, 120] as const) {
       const a = await getAvailability({ date: DAY, duration });
       for (const c of a.courts) {
-        const expected = RATES[c.courtSlug]![duration === 60 ? 0 : 1];
+        const expected = RATES[c.courtSlug]![0] * (duration / 60);
         expect(new Set(c.slots.map((s) => s.price))).toEqual(new Set([expected]));
       }
     }
@@ -203,7 +202,7 @@ describe("rate card — prices computed by the server", () => {
   it("creates the Razorpay order for the server's amount", async () => {
     const booking = await hold("basketball-court-1", 18 * H, 120);
     const checkout = await startCheckout(booking);
-    expect(checkout.amount).toBe(130_000);
+    expect(checkout.amount).toBe(140_000); // 2 × ₹700
   });
 
   it("uses a price an admin sets for new bookings; existing bookings keep what they were charged", async () => {
@@ -215,8 +214,6 @@ describe("rate card — prices computed by the server", () => {
       surface: court!.surface,
       status: court!.status,
       price1h: 45_000,
-      price2h: 80_000,
-      longerPrices: court!.longerPrices,
       monthlyPrice1m: court!.monthlyPrice1m,
       monthlyPrice3m: court!.monthlyPrice3m,
       monthlyPrice6m: court!.monthlyPrice6m,
@@ -225,12 +222,15 @@ describe("rate card — prices computed by the server", () => {
     try {
       await updateCourt(id, patch, null as unknown as string);
       expect((await hold("badminton-court-2", 11 * H)).total).toBe(45_000);
-      expect((await hold("badminton-court-2", 12 * H, 120)).total).toBe(80_000);
+      expect((await hold("badminton-court-2", 12 * H, 120)).total).toBe(90_000); // 2 × the new ₹450 rate
       const [kept] = await db.select().from(bookings).where(eq(bookings.id, earlier.id));
       expect(kept!.total).toBe(40_000);
       await expectRejected(updateCourt(id, { ...patch, price1h: 0 }, null as unknown as string), "INVALID_INPUT");
     } finally {
-      await updateCourt(id, { ...patch, price1h: 40_000, price2h: 70_000 }, null as unknown as string);
+      await updateCourt(id, { ...patch, price1h: 40_000 }, null as unknown as string);
+      // The legacy package columns are never touched by a price edit.
+      const [after] = await db.select().from(courts).where(eq(courts.id, id));
+      expect([after!.price2h, after!.longerPrices]).toEqual([court!.price2h, court!.longerPrices]);
     }
   });
 });
@@ -246,10 +246,10 @@ describe("booking rules enforced by the backend", () => {
     expect(minutes).toBeLessThanOrEqual(10);
   });
 
-  it("creates a valid two-hour hold that occupies both hours at the two-hour price", async () => {
+  it("creates a valid two-hour hold that occupies both hours at twice the hourly rate", async () => {
     const b = await hold("pickleball-court-1", 16 * H, 120);
     expect([b.startMinute, b.endMinute]).toEqual([16 * H, 18 * H]);
-    expect(b.total).toBe(70_000); // ₹700 two-hour package
+    expect(b.total).toBe(80_000); // 2 × ₹400
     expect(await slotState("pickleball-court-1", 16 * H)).toBe("HELD");
     expect(await slotState("pickleball-court-1", 17 * H)).toBe("HELD");
   });
@@ -596,48 +596,108 @@ describe("checkout closed or failed — the server asks Razorpay before releasin
 });
 
 describe("admin", () => {
-  it("cancelling with a refund refunds through Razorpay and frees the slot", async () => {
-    const { booking, checkout, paid } = await holdAndPay("pickleball-court-1", 19 * H);
+  const SYSTEM = null as unknown as string;
+  const razorpayRefunds = async () => ((await (await fetch(`${FAKE}/__test/state`)).json()) as { refunds: unknown[] }).refunds.length;
+  async function paidBooking(slug: string, start: number, duration = 60) {
+    const { booking, checkout, paid } = await holdAndPay(slug, start, duration);
     await verifyCheckout({ code: booking.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature });
-    await cancelBooking(booking.id, { reason: "Court maintenance", refund: true, actorId: null as unknown as string });
+    return { booking, paymentId: paid.paymentId };
+  }
+  const cash = (o: Partial<Parameters<typeof cancelPaidBooking>[1]> = {}) => ({ reason: "Court maintenance", amount: 40_000, status: "PENDING" as const, refundedOn: null, notes: null, actorId: SYSTEM, ...o });
+
+  it("cancelling a paid booking records a pending cash refund, frees the slot and never calls Razorpay", async () => {
+    const before = await razorpayRefunds();
+    const { booking, paymentId } = await paidBooking("pickleball-court-1", 19 * H);
+    expect(await slotState("pickleball-court-1", 19 * H)).toBe("BOOKED");
+
+    await cancelPaidBooking(booking.id, cash({ notes: "Customer will collect on Friday" }));
+
     const [b] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
-    expect(b!.status).toBe("REFUNDED");
+    expect(b).toMatchObject({ status: "CANCELLED", cancelReason: "Court maintenance" }); // kept for the records
     const [p] = await db.select().from(payments).where(eq(payments.bookingId, booking.id));
-    expect([p!.status, p!.refundStatus]).toEqual(["REFUNDED", "processed"]);
+    expect([p!.status, p!.refundStatus, p!.refundedAmount, p!.providerPaymentId]).toEqual(["PAID", null, 0, paymentId]); // original payment intact
+    const [r] = await db.select().from(cashRefunds).where(eq(cashRefunds.bookingId, booking.id));
+    expect(r).toMatchObject({ amount: 40_000, method: "CASH", status: "PENDING", refundedOn: null, originalAmount: 40_000, originalPaymentReference: paymentId, paymentId: p!.id, notes: "Customer will collect on Friday" });
+    expect(await razorpayRefunds()).toBe(before);
+
+    // The slot is free again and another customer can book it.
     expect(await slotState("pickleball-court-1", 19 * H)).toBe("AVAILABLE");
+    expect((await hold("pickleball-court-1", 19 * H)).status).toBe("PENDING");
   });
 
-  it("shows a refund as pending until Razorpay reports it processed", async () => {
+  it("records a partial cash refund handed over straight away, and refuses bad amounts and dates", async () => {
+    const { booking } = await paidBooking("basketball-court-1", 9 * H, 120); // ₹1,400
+    const today = todayInTz();
+    await expectRejected(cancelPaidBooking(booking.id, cash({ amount: 140_100 })), "INVALID_INPUT"); // more than paid
+    await expectRejected(cancelPaidBooking(booking.id, cash({ amount: 0 })), "INVALID_INPUT");
+    await expectRejected(cancelPaidBooking(booking.id, cash({ status: "COMPLETED", refundedOn: null })), "INVALID_INPUT");
+    await expectRejected(cancelPaidBooking(booking.id, cash({ status: "COMPLETED", refundedOn: addDays(today, 1) })), "INVALID_INPUT"); // future
+    expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0]!.status).toBe("CONFIRMED"); // nothing changed
+
+    await cancelPaidBooking(booking.id, cash({ amount: 100_000, status: "COMPLETED", refundedOn: today }));
+    const [r] = await db.select().from(cashRefunds).where(eq(cashRefunds.bookingId, booking.id));
+    expect(r).toMatchObject({ amount: 100_000, status: "COMPLETED", refundedOn: today, originalAmount: 140_000 });
+    expect(r!.completedAt).toBeInstanceOf(Date);
+    // Already cancelled: a second cancellation or a second refund record is refused.
+    await expectRejected(cancelPaidBooking(booking.id, cash()), "CONFLICT");
+    await expectRejected(recordCashRefund(booking.id, cash()), "CONFLICT");
+    await expectRejected(completeCashRefund(booking.id, { refundedOn: today, notes: null, actorId: SYSTEM }), "CONFLICT");
+  });
+
+  it("marks a pending cash refund as handed over once, and blocks a Razorpay refund on top of it", async () => {
+    const before = await razorpayRefunds();
+    const { booking } = await paidBooking("badminton-court-2", 18 * H);
+    await cancelPaidBooking(booking.id, cash());
+    const today = todayInTz();
+    await expectRejected(completeCashRefund(booking.id, { refundedOn: addDays(today, 2), notes: null, actorId: SYSTEM }), "INVALID_INPUT");
+    await completeCashRefund(booking.id, { refundedOn: today, notes: "Handed over at the desk", actorId: SYSTEM });
+    const [r] = await db.select().from(cashRefunds).where(eq(cashRefunds.bookingId, booking.id));
+    expect(r).toMatchObject({ status: "COMPLETED", refundedOn: today, notes: "Handed over at the desk" });
+    await expectRejected(completeCashRefund(booking.id, { refundedOn: today, notes: null, actorId: SYSTEM }), "CONFLICT");
+    await expectRejected(refundCancelledBooking(booking.id, { reason: "Oops", actorId: SYSTEM }), "CONFLICT");
+    expect(await razorpayRefunds()).toBe(before);
+    const events = await db.select().from(bookingEvents).where(eq(bookingEvents.bookingId, booking.id));
+    expect(events.map((e) => e.note).filter(Boolean).join(" | ")).toMatch(/cash refund of ₹400 pending.*Cash refund of ₹400 handed over/);
+  });
+
+  it("the ordinary cancel only cancels unpaid holds; paid bookings are refused", async () => {
+    const { booking } = await paidBooking("pickleball-court-1", 20 * H);
+    await expectRejected(cancelBooking(booking.id, { reason: "Customer request", actorId: SYSTEM }), "FORBIDDEN");
+    expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0]!.status).toBe("CONFIRMED");
+
+    const unpaid = await hold("pickleball-court-1", 21 * H);
+    await cancelBooking(unpaid.id, { reason: "Customer request", actorId: SYSTEM });
+    expect((await db.select().from(bookings).where(eq(bookings.id, unpaid.id)))[0]!.status).toBe("CANCELLED");
+    expect(await slotState("pickleball-court-1", 21 * H)).toBe("AVAILABLE");
+    // Unpaid bookings have nothing to refund.
+    await expectRejected(cancelPaidBooking(unpaid.id, cash()), "CONFLICT");
+  });
+
+  it("a paid booking cancelled earlier without a refund can get its cash refund recorded", async () => {
+    const { booking } = await paidBooking("table-tennis-table-1", 9 * H);
+    // A cancellation from before cash refunds existed: cancelled, payment untouched.
+    await db.update(bookings).set({ status: "CANCELLED", cancelledAt: new Date() }).where(eq(bookings.id, booking.id));
+    await recordCashRefund(booking.id, cash({ reason: "Cancelled earlier" }));
+    const [r] = await db.select().from(cashRefunds).where(eq(cashRefunds.bookingId, booking.id));
+    expect(r).toMatchObject({ status: "PENDING", amount: 40_000, reason: "Cancelled earlier" });
+  });
+
+  it("a Razorpay refund of a booking that is no longer active (and has no cash refund) still works, pending until processed", async () => {
     await fetch(`${FAKE}/__test/refund-mode`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "pending" }) });
     try {
-      const { booking, checkout, paid } = await holdAndPay("pickleball-court-1", 19 * H);
-      await verifyCheckout({ code: booking.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature });
-      await cancelBooking(booking.id, { reason: "Rain leak", refund: true, actorId: null as unknown as string });
-      let [b] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
+      const { booking } = await paidBooking("pickleball-court-1", 19 * H);
+      await expectRejected(refundCancelledBooking(booking.id, { reason: "Still active", actorId: SYSTEM }), "CONFLICT");
+      await db.update(bookings).set({ status: "CANCELLED", cancelledAt: new Date() }).where(eq(bookings.id, booking.id));
+      await refundCancelledBooking(booking.id, { reason: "Late payment", actorId: SYSTEM });
       let [p] = await db.select().from(payments).where(eq(payments.bookingId, booking.id));
-      expect(b!.status).toBe("CANCELLED");
       expect([p!.status, p!.refundStatus]).toEqual(["PAID", "pending"]);
-
-      // Razorpay processes it; the scheduled reconciliation (or the refund.processed webhook) picks it up.
       await fetch(`${FAKE}/__test/process-refunds`, { method: "POST" });
       expect((await reconcilePayments()).refundsUpdated).toBe(1);
-      [b] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
       [p] = await db.select().from(payments).where(eq(payments.bookingId, booking.id));
-      expect(b!.status).toBe("REFUNDED");
       expect([p!.status, p!.refundStatus]).toEqual(["REFUNDED", "processed"]);
     } finally {
       await fetch(`${FAKE}/__test/refund-mode`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "processed" }) });
     }
-  });
-
-  it("cancelling without a refund leaves the payment untouched", async () => {
-    const { booking, checkout, paid } = await holdAndPay("pickleball-court-1", 20 * H);
-    await verifyCheckout({ code: booking.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature });
-    await cancelBooking(booking.id, { reason: "Customer request", refund: false, actorId: null as unknown as string });
-    const [b] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
-    expect(b!.status).toBe("CANCELLED");
-    const [p] = await db.select().from(payments).where(eq(payments.bookingId, booking.id));
-    expect([p!.status, p!.refundStatus]).toEqual(["PAID", null]);
   });
 
   it("can't block a slot that has a booking, and blocks stop new bookings", async () => {

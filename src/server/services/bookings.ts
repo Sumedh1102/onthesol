@@ -17,6 +17,7 @@ import {
 } from "@/lib/booking/monthly";
 import type { BookingSettings } from "@/lib/settings-types";
 import { addDays, isValidISODate, nowMinutesInTz, rangesOverlap, todayInTz } from "@/lib/time";
+import { hourlyBookingWindow, hourlyDateError } from "@/lib/booking/window";
 import { formatDate, formatMoney, formatPeriod, formatTimeRange } from "@/lib/format";
 import { audit } from "@/server/audit";
 import { getBookingSettings, hoursOf } from "@/server/settings";
@@ -57,8 +58,6 @@ function engineCourt(row: CourtRow): CourtForAvailability {
     sportSlug: row.sport.slug,
     status: row.court.status,
     price1h: row.court.price1h,
-    price2h: row.court.price2h,
-    longerPrices: row.court.longerPrices,
   };
 }
 
@@ -135,10 +134,12 @@ async function loadPeriod(conn: DbOrTx, startDate: string, endDate: string, cour
 /* Dates                                                                     */
 /* ────────────────────────────────────────────────────────────────────────── */
 
-/** The dates customers can book: today through today + advanceDays − 1. */
-export function bookingWindow(settings: Pick<BookingSettings, "timezone" | "advanceDays">, now = new Date()) {
-  const today = todayInTz(settings.timezone, now);
-  return { today, lastDate: addDays(today, settings.advanceDays - 1) };
+/**
+ * The dates customers can book by the hour (Asia/Kolkata): the rest of this month, plus the
+ * whole of next month from 3 days before it starts (src/lib/booking/window.ts).
+ */
+export function bookingWindow(settings: Pick<BookingSettings, "timezone">, now = new Date()) {
+  return hourlyBookingWindow(todayInTz(settings.timezone, now));
 }
 
 function nowMinuteFor(date: string, today: string, timezone: string): number | null {
@@ -149,9 +150,8 @@ function nowMinuteFor(date: string, today: string, timezone: string): number | n
 
 function assertBookableDate(date: string, settings: BookingSettings) {
   if (!isValidISODate(date)) throw new DomainError("Please choose a valid date.");
-  const { today, lastDate } = bookingWindow(settings);
-  if (date < today) throw new DomainError("That date has already passed. Please choose today or a later date.", "RULE_VIOLATION", 422);
-  if (date > lastDate) throw new DomainError(`Courts can be booked up to ${settings.advanceDays} days ahead.`, "RULE_VIOLATION", 422);
+  const error = hourlyDateError(date, bookingWindow(settings).today);
+  if (error) throw new DomainError(error, "RULE_VIOLATION", 422);
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -276,7 +276,8 @@ export async function getCourtSnapshots(): Promise<Map<string, CourtSnapshot>> {
   const [dayToday, dayTomorrow] = await Promise.all([loadDay(db, today, ids), loadDay(db, tomorrow, ids)]);
   const base = { duration: 60 as Duration, hours: hoursOf(settings), courts: rows.map(engineCourt) };
   const a = computeAvailability({ ...base, date: today, ...dayToday, nowMinute: nowMinuteFor(today, today, settings.timezone) });
-  const b = settings.advanceDays > 1 ? computeAvailability({ ...base, date: tomorrow, ...dayTomorrow, nowMinute: null }) : null;
+  // Tomorrow is always bookable: on the last day of a month, next month has been open for 3 days.
+  const b = computeAvailability({ ...base, date: tomorrow, ...dayTomorrow, nowMinute: null });
 
   const out = new Map<string, CourtSnapshot>();
   for (const court of a.courts) {

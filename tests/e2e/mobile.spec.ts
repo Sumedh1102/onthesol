@@ -1,6 +1,6 @@
 import { chooseSlot, dayFromToday, expect, fillDetails, test } from "./fixtures";
 
-const D4 = dayFromToday(4);
+const D3 = dayFromToday(3); // always inside the hourly booking window
 
 test("mobile: menu, layout and a full booking with the bottom bar", async ({ page, consoleErrors }) => {
   await page.goto("/");
@@ -17,8 +17,15 @@ test("mobile: menu, layout and a full booking with the bottom bar", async ({ pag
   await expect(page.locator("#pricing table")).toBeHidden();
   await expect(page.locator("#pricing li", { hasText: "Wooden Finish (2.5 mm)" })).toContainText("₹16,500");
 
+  // The founder card stacks on phones: the photo above the text, both full width.
+  const photo = page.locator("#about").getByRole("img", { name: "Darshan Baphna, Founder, On The Sol" });
+  await photo.scrollIntoViewIfNeeded();
+  const [p, name] = await Promise.all([photo.boundingBox(), page.locator("#founder-name").boundingBox()]);
+  expect(p!.width).toBeGreaterThan(page.viewportSize()!.width * 0.8);
+  expect(name!.y).toBeGreaterThan(p!.y + p!.height - 1);
+
   await page.goto("/#book");
-  await chooseSlot(page, { sport: "Badminton", court: "Badminton Court 2", date: D4, slots: 1, start: "8:00 AM" });
+  await chooseSlot(page, { sport: "Badminton", court: "Badminton Court 2", date: D3, slots: 1, start: "8:00 AM" });
   // Nothing in the booking flow may be wider than the screen (the date strip scrolls inside itself).
   const tooWide = await page.evaluate(() => [...document.querySelectorAll("#book *")].filter((el) => el.getBoundingClientRect().width > window.innerWidth).map((el) => el.tagName));
   expect(tooWide).toEqual([]);

@@ -8,7 +8,7 @@ import { bookings, courts, notificationDeliveries, payments } from "@/server/db/
 import { addDays, todayInTz } from "@/lib/time";
 import { createBookingHold, createMonthlyHold, expireStaleHolds } from "@/server/services/bookings";
 import { createOffer } from "@/server/services/offers";
-import { cancelBooking } from "@/server/services/admin";
+import { cancelPaidBooking, completeCashRefund } from "@/server/services/admin";
 import { checkBookingPayment, reconcilePayments, recordCapture, recordFailure, startCheckout, verifyCheckout } from "@/server/payments/service";
 import { receiptForBooking, retryBookingNotifications, retryDelivery } from "@/server/notifications/booking";
 import { runScheduledJobs } from "@/server/services/jobs";
@@ -29,7 +29,8 @@ const H = 60;
 const FAKE = process.env.FAKE_RAZORPAY_URL!;
 const RESEND = process.env.FAKE_RESEND_URL!;
 const OWNER = "onthesol74@gmail.com";
-const DAY = addDays(todayInTz(), 4);
+// Tomorrow: always inside the hourly booking window.
+const DAY = addDays(todayInTz(), 1);
 const customer = { name: "Receipt Player", phone: "+919812345678", email: "receipt.player@example.com" };
 
 let ids: Record<string, { id: string; sportId: string }> = {};
@@ -134,34 +135,34 @@ describe("successful payments send the receipt and the owner notification", () =
   it("TEST 2 · multiple consecutive hours: start, end, duration and amount", async () => {
     const flow = await payHourly("badminton-court-1", 18 * H, 3);
     await confirm(flow);
-    expect(flow.booking.total).toBe(135_000);
+    expect(flow.booking.total).toBe(150_000); // 3 × ₹500
     const doc = await receiptForBooking(flow.booking.id);
     const rows = Object.fromEntries(doc!.receipt.bookingRows);
     expect(rows).toMatchObject({ "Start time": "6:00 PM", "End time": "9:00 PM", "Number of hours": "3 slots (3 hours)", "Total booking duration": "3 hours" });
-    expect(doc!.receipt.amounts).toEqual({ base: 135_000, discount: 0, offer: null, paid: 135_000 });
+    expect(doc!.receipt.amounts).toEqual({ base: 150_000, discount: 0, offer: null, paid: 150_000 });
     const [owner] = byRecipient(await emails(), OWNER);
-    expect(owner!.text).toContain("Total amount paid: ₹1,350.00");
+    expect(owner!.text).toContain("Total amount paid: ₹1,500.00");
     expect(owner!.text).toContain("Number of hours: 3 slots (3 hours)");
   });
 
   it("TEST 4 · discounted booking: base, discount, offer and the amount actually captured", async () => {
     const { sportId } = await court("badminton-court-2");
-    // A fixed ₹100 offer: taken once from the hours after the first (₹400 + ₹300 → ₹600).
+    // A fixed ₹100 offer: taken once from the hours after the first (2 × ₹400 → ₹700).
     await createOffer({ name: "Receipt Offer", discountType: "FIXED", discountBps: null, amountOff: 10_000, validFrom: DAY, validUntil: DAY, scope: "SPORT", sportId, courtId: null, isActive: true }, null as unknown as string);
     const flow = await payHourly("badminton-court-2", 10 * H, 2);
-    expect([flow.booking.subtotal, flow.booking.discount, flow.booking.total]).toEqual([70_000, 10_000, 60_000]);
+    expect([flow.booking.subtotal, flow.booking.discount, flow.booking.total]).toEqual([80_000, 10_000, 70_000]);
     await confirm(flow);
     const [payment] = await db.select().from(payments).where(eq(payments.bookingId, flow.booking.id));
-    expect(payment!.amount).toBe(60_000);
+    expect(payment!.amount).toBe(70_000);
     const doc = await receiptForBooking(flow.booking.id);
     expect(doc!.receipt.amountRows).toEqual([
-      ["Base booking amount", "₹700.00"],
+      ["Base booking amount", "₹800.00"],
       ["Applicable discount", "-₹100.00"],
       ["Offer applied", "Receipt Offer (₹100 OFF)"],
-      ["Final amount paid", "₹600.00"],
+      ["Final amount paid", "₹700.00"],
     ]);
     const [toCustomer] = byRecipient(await emails(), customer.email);
-    expect(toCustomer!.text).toContain("Final amount paid: ₹600.00");
+    expect(toCustomer!.text).toContain("Final amount paid: ₹700.00");
     expect(toCustomer!.text).toContain("Offer applied: Receipt Offer (₹100 OFF)");
   });
 });
@@ -369,10 +370,12 @@ describe("TEST 9 · Resend failures", () => {
     await fakeResend.fail(RESEND, 2);
     const flow = await payHourly("basketball-court-1", 9 * H);
     await confirm(flow);
-    await cancelBooking(flow.booking.id, { reason: "Customer asked", refund: false, actorId: null as unknown as string });
+    await cancelPaidBooking(flow.booking.id, { reason: "Customer asked", amount: 70_000, status: "PENDING", refundedOn: null, notes: null, actorId: null as unknown as string });
     await retryBookingNotifications(new Date(Date.now() + 11 * 60_000));
-    expect(await emails()).toEqual([]);
-    expect((await deliveries(flow.booking.id)).map((r) => r.status)).toEqual(["SKIPPED", "SKIPPED"]);
+    // Only the cancellation notice goes out; the failed confirmations are skipped, not retried.
+    expect((await emails()).map((e) => e.subject)).toEqual([expect.stringMatching(/^Booking Cancelled/)]);
+    const rows = await deliveries(flow.booking.id);
+    expect(rows.filter((r) => r.kind !== "BOOKING_CANCELLED").map((r) => r.status)).toEqual(["SKIPPED", "SKIPPED"]);
   });
 });
 
@@ -433,5 +436,48 @@ describe("TEST 11 · recipients", () => {
     } finally {
       process.env.BOOKING_NOTIFICATION_EMAIL = "";
     }
+  });
+});
+
+describe("cancellation with a manual cash refund: customer notifications", () => {
+  const ACTOR = null as unknown as string;
+
+  it("tells the customer the booking is cancelled and the cash refund is pending, then that it was handed over — never an online refund", async () => {
+    const flow = await payHourly("badminton-court-1", 7 * H);
+    await confirm(flow);
+    await fakeResend.reset(RESEND);
+
+    await cancelPaidBooking(flow.booking.id, { reason: "Court maintenance", amount: 50_000, status: "PENDING", refundedOn: null, notes: null, actorId: ACTOR });
+    let sent = await emails();
+    expect(sent).toHaveLength(1);
+    const [cancelled] = sent;
+    expect(cancelled!.to).toEqual([customer.email]);
+    expect(cancelled!.subject).toContain(flow.booking.code);
+    for (const fact of [flow.booking.code, "Badminton Court 1", "Court maintenance", "₹500", "Cash", "Pending"]) expect(cancelled!.text).toContain(fact);
+    for (const email of sent) expect(`${email.subject} ${email.text} ${email.html}`).not.toMatch(/razorpay|refund (has been )?processed|credited to your/i);
+
+    await completeCashRefund(flow.booking.id, { refundedOn: todayInTz(), notes: null, actorId: ACTOR });
+    sent = await emails();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.text).toContain("₹500");
+    expect(sent[1]!.text).toMatch(/cash/i);
+    expect(`${sent[1]!.subject} ${sent[1]!.text} ${sent[1]!.html}`).not.toMatch(/razorpay/i);
+
+    const rows = await deliveries(flow.booking.id);
+    expect(rows.filter((r) => r.kind === "BOOKING_CANCELLED" || r.kind === "CASH_REFUND_COMPLETED").map((r) => [r.kind, r.status]).sort()).toEqual([
+      ["BOOKING_CANCELLED", "SENT"],
+      ["CASH_REFUND_COMPLETED", "SENT"],
+    ]);
+  });
+
+  it("a cash refund recorded as already handed over sends a single cancellation email saying so", async () => {
+    const flow = await payHourly("pickleball-court-1", 8 * H);
+    await confirm(flow);
+    await fakeResend.reset(RESEND);
+    await cancelPaidBooking(flow.booking.id, { reason: "Rain", amount: 20_000, status: "COMPLETED", refundedOn: todayInTz(), notes: null, actorId: ACTOR });
+    const sent = await emails();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain("₹200");
+    expect(sent[0]!.text).toMatch(/Refunded in cash/i);
   });
 });

@@ -5,10 +5,8 @@ import { submitWithoutReset } from "@/components/forms/submit-without-reset";
 import { Button, Spinner } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { createBlockAction, deleteBlockAction, updateBookingHoursAction, updateCourtAction } from "@/server/actions/admin";
-import { priceForSlots } from "@/lib/booking/engine";
-import { MAX_SLOTS } from "@/lib/booking/rules";
 import type { BookingHours } from "@/lib/booking/rules";
-import { formatHour, formatMoney } from "@/lib/format";
+import { formatHour } from "@/lib/format";
 
 /** "6 AM" … "12 AM (midnight)" for the end-of-day mark. */
 const hourLabel = (m: number) => (m === 24 * 60 ? "12 AM (midnight)" : formatHour(m));
@@ -108,10 +106,8 @@ type CourtForForm = {
   description: string | null;
   surface: string | null;
   status: string;
+  /** Hourly rate (paise). */
   price1h: number;
-  price2h: number;
-  /** Cumulative package prices for 3, 4, … slots (paise). */
-  longerPrices: number[];
   monthlyPrice1m: number | null;
   monthlyPrice3m: number | null;
   monthlyPrice6m: number | null;
@@ -133,30 +129,13 @@ function RupeeInput({ id, name, defaultValue, required, describedBy, invalid }: 
 }
 
 /**
- * Status, surface, description and the court's rate card: the exact one-hour and two-hour
- * prices that online bookings charge, and the monthly plans shown on the website.
+ * Status, surface, description and the court's prices: the hourly rate online bookings charge
+ * (the same for every hour) and the monthly plans shown on the website. Only the input fields
+ * show amounts; the Courts section displays no price summaries or breakdowns.
  */
 export function CourtSettingsForm({ court, upcoming, sportName }: { court: CourtForForm; upcoming: number; sportName: string }) {
   const [state, dispatch, pending] = useActionState(updateCourtAction, null);
   const [status, setStatus] = useState(court.status);
-  const [p1, setP1] = useState(rupeesValue(court.price1h));
-  const [p2, setP2] = useState(rupeesValue(court.price2h));
-  const [longer, setLonger] = useState<string[]>(court.longerPrices.map((p) => rupeesValue(p)));
-  const n1 = Number(p1);
-  const n2 = Number(p2);
-  const saving = Number.isFinite(n1) && Number.isFinite(n2) && n1 > 0 && n2 > 0 ? n1 * 2 - n2 : 0;
-  // Live preview of what 1…6 slots cost with the prices as typed (the same calculation the booking engine uses):
-  // every configured package plus the next slot count, never past MAX_SLOTS (a full 24-slot rate
-  // card, like Badminton Court 1's, used to ask for 25 slots and crash the page).
-  const typed = [n1, n2, ...longer.map((v) => Number(v.replace(/[,\s₹]/g, "")))];
-  const previewOk = typed.every((n) => Number.isInteger(n) && n > 0) && longer.every((v) => v.trim() !== "");
-  const preview = previewOk
-    ? Array.from({ length: Math.min(MAX_SLOTS, Math.max(6, typed.length + 1)) }, (_, i) => ({
-        slots: i + 1,
-        price: priceForSlots({ price1h: n1 * 100, price2h: n2 * 100, longerPrices: typed.slice(2).map((n) => n * 100) }, i + 1),
-        configured: i < typed.length,
-      }))
-    : null;
   return (
     <form onSubmit={submitWithoutReset(dispatch)} className="space-y-5" noValidate>
       <input type="hidden" name="courtId" value={court.id} />
@@ -177,92 +156,9 @@ export function CourtSettingsForm({ court, upcoming, sportName }: { court: Court
 
       <fieldset className="rounded-xl border border-line p-4">
         <legend className="px-1 text-sm font-semibold">Hourly rental — charged for online bookings</legend>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="court-price1h" label="1 hour (₹)" error={fieldError(state, "price1h")}>
-            <div className="relative">
-              <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-muted">
-                ₹
-              </span>
-              <Input id="court-price1h" name="price1h" type="text" inputMode="numeric" autoComplete="off" value={p1} onChange={(e) => setP1(e.target.value)} required className="tabular pl-8" />
-            </div>
-          </Field>
-          <Field
-            id="court-price2h"
-            label="2 hours (₹)"
-            hint={saving > 0 ? `Package price — saves ${formatMoney(saving * 100)} vs two 1-hour bookings.` : "Package price for two consecutive hours (not necessarily 2 × the 1-hour price)."}
-            error={fieldError(state, "price2h")}
-          >
-            <div className="relative">
-              <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-muted">
-                ₹
-              </span>
-              <Input id="court-price2h" name="price2h" type="text" inputMode="numeric" autoComplete="off" value={p2} onChange={(e) => setP2(e.target.value)} required className="tabular pl-8" />
-            </div>
-          </Field>
-        </div>
-        <div className="mt-4 space-y-3 border-t border-line pt-4">
-          <p className="text-sm font-semibold">Longer bookings (3 or more consecutive slots)</p>
-          <p className="text-xs text-muted">
-            Optional package prices for the whole booking — e.g. 3 slots ₹1,450 is the total for three hours, not added to the 1- and 2-hour prices. Without them, each hour after the second adds half
-            the 2-hour price (e.g. ₹900 for 2 hours → ₹1,350 for 3).
-          </p>
-          {longer.length ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {longer.map((v, i) => {
-                const slots = i + 3;
-                const err = fieldError(state, `price${slots}h`);
-                return (
-                  <Field key={slots} id={`court-price${slots}h`} label={`${slots} slots · ${slots} hours (₹)`} error={err}>
-                    <div className="relative">
-                      <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-muted">
-                        ₹
-                      </span>
-                      <Input
-                        id={`court-price${slots}h`}
-                        name={`price${slots}h`}
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="off"
-                        value={v}
-                        onChange={(e) => setLonger(longer.map((x, j) => (j === i ? e.target.value : x)))}
-                        className="tabular pl-8"
-                        aria-invalid={!!err}
-                      />
-                    </div>
-                  </Field>
-                );
-              })}
-            </div>
-          ) : null}
-          {fieldError(state, "longerPrices") ? <p className="text-sm text-danger">{fieldError(state, "longerPrices")}</p> : null}
-          <div className="flex flex-wrap gap-2">
-            {longer.length < 22 ? (
-              <Button type="button" variant="outline" size="sm" onClick={() => setLonger([...longer, ""])}>
-                + Add {longer.length + 3}-slot price
-              </Button>
-            ) : null}
-            {longer.length ? (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setLonger(longer.slice(0, -1))}>
-                Remove {longer.length + 2}-slot price
-              </Button>
-            ) : null}
-          </div>
-          {preview ? (
-            <div className="rounded-xl bg-paper px-3 py-2.5 text-xs">
-              <p className="mb-1.5 font-semibold text-ink">What customers pay</p>
-              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-muted">
-                {preview.map((p) => (
-                  <li key={p.slots} className="tabular">
-                    {p.slots} {p.slots === 1 ? "slot" : "slots"}: <span className="font-semibold text-ink">{formatMoney(p.price)}</span>
-                    {p.configured ? "" : "*"}
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-1.5 text-subtle">* combination of the packages above.</p>
-            </div>
-          ) : null}
-        </div>
-        <p className="mt-3 text-xs text-muted">The same price applies at every time of day.</p>
+        <Field id="court-price1h" label="Hourly rate (₹)" hint="Every hour costs this rate: a booking of 3 hours is charged 3 × the hourly rate, at any time of day." error={fieldError(state, "price1h")}>
+          <RupeeInput id="court-price1h" name="price1h" defaultValue={rupeesValue(court.price1h)} required invalid={!!fieldError(state, "price1h")} />
+        </Field>
       </fieldset>
 
       <fieldset className="rounded-xl border border-line p-4">

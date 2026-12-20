@@ -6,7 +6,7 @@ import { COURT_STATUS_LABEL } from "@/lib/court-status";
 import { buttonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { BookingHoursForm } from "@/components/admin/court-forms";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { addDays, isValidISODate } from "@/lib/time";
 import { describeHours } from "@/lib/booking/rules";
@@ -29,7 +29,7 @@ export default async function AdminCourtsPage({ searchParams }: PageProps<"/admi
 
   return (
     <>
-      <PageHeader title="Courts" description={canEdit ? "Every court with its status and rate card. Open a court to change its prices (hourly and monthly) or block slots for maintenance or events." : "Every court with its status and rate card. Open a court to view its schedule or block slots for maintenance or events."} />
+      <PageHeader title="Courts" description={canEdit ? "Every court with its status. Open a court to change its details and prices or block slots for maintenance or events." : "Every court with its status. Open a court to view its schedule or block slots for maintenance or events."} />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {courts.map(({ court, sport, upcoming30, blocks }) => (
@@ -41,11 +41,6 @@ export default async function AdminCourtsPage({ searchParams }: PageProps<"/admi
             <p className="display mt-3 text-[1.6rem]">{court.name}</p>
             {court.surface ? <p className="mt-1 text-xs font-semibold text-neon-ink">{court.surface}</p> : null}
             <p className="mt-2 text-sm text-muted">
-              <span className="tabular font-semibold text-ink">{formatMoney(court.price1h)}</span> / 1 h · <span className="tabular font-semibold text-ink">{formatMoney(court.price2h)}</span> / 2 h
-              {court.longerPrices.length ? <> · {court.longerPrices.map((p, i) => <span key={i}><span className="tabular font-semibold text-ink">{formatMoney(p)}</span> / {i + 3} h{i < court.longerPrices.length - 1 ? " · " : ""}</span>)}</> : null}
-            </p>
-            <p className="mt-1 text-xs text-muted">{court.monthlyPrice1m !== null ? `Monthly from ${formatMoney(court.monthlyPrice1m)}` : "No monthly plans"}</p>
-            <p className="mt-1 text-sm text-muted">
               {upcoming30} confirmed in the next 30 days{blocks ? ` · ${blocks} block${blocks === 1 ? "" : "s"}` : ""}
             </p>
           </Link>

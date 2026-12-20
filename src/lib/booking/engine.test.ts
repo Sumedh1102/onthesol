@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COURTS } from "../../../scripts/lib/catalogue";
-import { computeAvailability, hasConfiguredPrice, priceForDuration, priceForSlots, rateTiers, twoHourSaving, type CourtForAvailability } from "./engine";
+import { computeAvailability, priceForDuration, priceForSlots, type CourtForAvailability } from "./engine";
 import { checkSlotRules, DEFAULT_BOOKING_HOURS, describeHours, hourMarks, normalizeBookingHours, startTimes } from "./rules";
 
 const H = 60;
@@ -13,8 +13,6 @@ const courts: CourtForAvailability[] = COURTS.map((c) => ({
   sportSlug: c.sport,
   status: "ACTIVE",
   price1h: c.price1h,
-  price2h: c.price2h,
-  longerPrices: c.longerPrices ?? [],
 }));
 const court = (slug: string) => courts.find((c) => c.slug === slug)!;
 
@@ -22,80 +20,49 @@ const base = { date: "2026-10-20", courts, bookings: [], blocks: [], nowMinute: 
 const slotOf = (result: ReturnType<typeof computeAvailability>, courtId: string, start: number) =>
   result.courts.find((c) => c.courtId === courtId)!.slots.find((s) => s.startMinute === start)!;
 
-describe("priceForDuration — exact rate-card prices (paise)", () => {
-  const expected: [string, number, number][] = [
-    ["badminton-court-1", 50_000, 90_000], // Green Mat 5 mm: ₹500 / ₹900
-    ["badminton-court-2", 40_000, 70_000], // Wooden Finish 2.5 mm: ₹400 / ₹700
-    ["pickleball-court-1", 40_000, 70_000], // ₹400 / ₹700
-    ["pickleball-court-2", 40_000, 70_000], // same published tariff
-    ["basketball-court-1", 70_000, 130_000], // ₹700 / ₹1,300
-    ["table-tennis-table-1", 40_000, 70_000], // ₹400 / ₹700 (table tennis price list)
+describe("priceForDuration — each court's hourly rate (paise)", () => {
+  const expected: [string, number][] = [
+    ["badminton-court-1", 50_000], // Green Mat 5 mm: ₹500/hour
+    ["badminton-court-2", 40_000], // Wooden Finish 2.5 mm: ₹400/hour
+    ["pickleball-court-1", 40_000],
+    ["pickleball-court-2", 40_000],
+    ["basketball-court-1", 70_000],
+    ["table-tennis-table-1", 40_000],
   ];
-  for (const [slug, oneHour, twoHours] of expected) {
-    it(`${slug}: ₹${oneHour / 100} for 1 hour, ₹${twoHours / 100} for 2 hours`, () => {
-      expect(priceForDuration(court(slug), 60)).toBe(oneHour);
-      expect(priceForDuration(court(slug), 120)).toBe(twoHours);
+  for (const [slug, hourly] of expected) {
+    it(`${slug}: ₹${hourly / 100} for 1 hour, ₹${(hourly * 2) / 100} for 2 hours`, () => {
+      expect(priceForDuration(court(slug), 60)).toBe(hourly);
+      expect(priceForDuration(court(slug), 120)).toBe(hourly * 2);
     });
   }
-
-  it("two-hour prices are package prices, not twice the hourly price", () => {
-    for (const c of courts) expect(priceForDuration(c, 120)).toBeLessThan(priceForDuration(c, 60) * 2);
-    expect(twoHourSaving(court("badminton-court-1"))).toBe(10_000);
-    expect(twoHourSaving(court("basketball-court-1"))).toBe(10_000);
-    expect(twoHourSaving({ price1h: 50_000, price2h: 120_000 })).toBe(0);
-  });
 });
 
-describe("priceForSlots — cumulative package prices for any number of slots", () => {
-  const badminton1 = () => court("badminton-court-1");
-
-  it("Badminton Court 1: ₹500 for exactly 1 hour, ₹450 per hour for 2 hours or more", () => {
-    // The requested rate card: 1 h ₹500, then hours × ₹450.
-    const expected = [50_000, 90_000, 135_000, 180_000, 225_000, 270_000, 315_000, 360_000];
-    expect(expected.map((_, i) => priceForSlots(badminton1(), i + 1))).toEqual(expected);
-    for (let n = 2; n <= 24; n++) expect(priceForSlots(badminton1(), n)).toBe(n * 45_000);
-    expect(priceForDuration(badminton1(), 180)).toBe(135_000);
-    expect(rateTiers(badminton1()).slice(0, 4)).toEqual([50_000, 90_000, 135_000, 180_000]);
-    expect(hasConfiguredPrice(badminton1(), 3)).toBe(true);
-    expect(hasConfiguredPrice(badminton1(), 24)).toBe(true);
+describe("priceForSlots — the same rate for every hour", () => {
+  it("₹500/hour: 1 h ₹500, 2 h ₹1,000, 3 h ₹1,500, 4 h ₹2,000, 5 h ₹2,500", () => {
+    const c = { price1h: 50_000 };
+    expect([1, 2, 3, 4, 5].map((n) => priceForSlots(c, n))).toEqual([50_000, 100_000, 150_000, 200_000, 250_000]);
+    expect(priceForDuration(c, 180)).toBe(150_000);
   });
 
-  it("adding or removing an hour moves the price by the per-hour rate (₹500 → ₹900 → ₹1,350 → ₹900)", () => {
-    const steps = [1, 2, 3, 2].map((n) => priceForSlots(badminton1(), n));
-    expect(steps).toEqual([50_000, 90_000, 135_000, 90_000]);
+  it("Badminton Court 1 no longer uses the old ₹500 + ₹400 + ₹450 tiers", () => {
+    expect([1, 2, 3, 4].map((n) => priceForSlots(court("badminton-court-1"), n))).toEqual([50_000, 100_000, 150_000, 200_000]);
   });
 
-  it("every court: each hour after the second adds half its own 2-hour price", () => {
-    // ₹500 / ₹900 → 1 h ₹500, 2 h ₹900, 3 h ₹1,350, 4 h ₹1,800, 5 h ₹2,250 (no packages configured).
-    const generic = { price1h: 50_000, price2h: 90_000 };
-    expect([1, 2, 3, 4, 5].map((n) => priceForSlots(generic, n))).toEqual([50_000, 90_000, 135_000, 180_000, 225_000]);
-    // Each court uses its own rates, not ₹450.
-    expect([1, 2, 3, 4, 5].map((n) => priceForSlots(court("badminton-court-2"), n))).toEqual([40_000, 70_000, 105_000, 140_000, 175_000]);
-    expect([3, 4, 5].map((n) => priceForSlots(court("basketball-court-1"), n))).toEqual([195_000, 260_000, 325_000]);
-    expect(priceForSlots(court("table-tennis-table-1"), 2)).toBe(70_000);
-    for (const c of courts) for (let n = 2; n <= 24; n++) expect(priceForSlots(c, n)).toBe(Math.round(c.price2h / 2) * (n - 2) + c.price2h);
-    // An odd-paise 2-hour price rounds the extra hour to whole paise.
-    expect(priceForSlots({ price1h: 50_001, price2h: 90_001 }, 3)).toBe(90_001 + 45_001);
-    // A partial package list: 4 slots = 2 + 2 (₹1,800, cheaper than ₹1,450 + ₹450), 5 slots = that + ₹450.
-    expect(priceForSlots({ price1h: 50_000, price2h: 90_000, longerPrices: [145_000] }, 5)).toBe(225_000);
+  it("every court uses its own hourly rate (nothing is hard-coded)", () => {
+    for (const c of courts) for (let n = 1; n <= 24; n++) expect(priceForSlots(c, n)).toBe(c.price1h * n);
+    expect([1, 2, 3].map((n) => priceForSlots(court("basketball-court-1"), n))).toEqual([70_000, 140_000, 210_000]);
+    expect(priceForSlots({ price1h: 45_050 }, 3)).toBe(135_150);
   });
 
-  it("uses newly configured packages as soon as they exist (scalable tiers)", () => {
-    const c = { price1h: 50_000, price2h: 90_000, longerPrices: [145_000, 180_000, 210_000] };
-    expect([1, 2, 3, 4, 5].map((n) => priceForSlots(c, n))).toEqual([50_000, 90_000, 145_000, 180_000, 210_000]);
-    // Beyond the last package: + half the 2-hour price (₹450) beats + the 1-hour price (₹500).
-    expect(priceForSlots(c, 6)).toBe(210_000 + 45_000);
-    expect(priceForSlots(c, 18)).toBeGreaterThan(priceForSlots(c, 17));
-  });
-
-  it("never prices a longer booking below a shorter one with sane packages", () => {
-    for (const c of courts) for (let n = 2; n <= 18; n++) expect(priceForSlots(c, n)).toBeGreaterThan(priceForSlots(c, n - 1));
+  it("ignores legacy package prices still stored on a court", () => {
+    const legacy = { price1h: 50_000, price2h: 90_000, longerPrices: [135_000, 180_000] };
+    expect([2, 3, 4].map((n) => priceForSlots(legacy, n))).toEqual([100_000, 150_000, 200_000]);
   });
 
   it("rejects impossible slot counts", () => {
-    expect(() => priceForSlots(badminton1(), 0)).toThrow();
-    expect(() => priceForSlots(badminton1(), 1.5)).toThrow();
-    expect(() => priceForSlots(badminton1(), 25)).toThrow();
+    expect(() => priceForSlots(court("badminton-court-1"), 0)).toThrow();
+    expect(() => priceForSlots(court("badminton-court-1"), 1.5)).toThrow();
+    expect(() => priceForSlots(court("badminton-court-1"), 25)).toThrow();
   });
 });
 

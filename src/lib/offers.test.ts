@@ -36,14 +36,14 @@ const pct = (bps: number, id = `p${bps}`): OfferSummary => ({ id, name: `${bps /
 const fixed = (rupees: number, id = `f${rupees}`): OfferSummary => ({ id, name: `₹${rupees} off`, discountType: "FIXED", discountBps: null, amountOff: rupees * 100 });
 const target = { date: "2026-12-20", sportId: "badminton", courtId: "court-1" };
 
-// The confirmed rate card: first hour ₹500, second hour ₹400, every hour after ₹450.
-const court = { price1h: 50_000, price2h: 90_000, longerPrices: Array.from({ length: 22 }, (_, i) => 90_000 + 45_000 * (i + 1)) };
+// Uniform hourly pricing: every hour ₹500.
+const court = { price1h: 50_000 };
 const quote = (hours: number, offers: OfferSummary[]) => quoteBooking({ subtotal: priceForSlots(court, hours), firstHourPrice: court.price1h, slots: hours }, offers);
 const rupees = (paise: number) => paise / 100;
 
 describe("rate card", () => {
-  it("₹500 + ₹400 + ₹450 + ₹450", () => {
-    expect([1, 2, 3, 4].map((h) => rupees(priceForSlots(court, h)))).toEqual([500, 900, 1350, 1800]);
+  it("₹500 × hours: ₹500, ₹1,000, ₹1,500, ₹2,000, ₹2,500", () => {
+    expect([1, 2, 3, 4, 5].map((h) => rupees(priceForSlots(court, h)))).toEqual([500, 1000, 1500, 2000, 2500]);
   });
 });
 
@@ -53,31 +53,31 @@ describe("percentage discounts apply only from the 2nd hour onwards", () => {
     expect(quote(1, [pct(5000), fixed(500)])).toMatchObject({ subtotal: 50_000, discount: 0, total: 50_000, offer: null });
   });
 
-  it("50% off: 2 h ₹700, 3 h ₹925, 4 h ₹1,150", () => {
-    expect(rupees(quote(2, [pct(5000)]).total)).toBe(700);
-    expect(rupees(quote(3, [pct(5000)]).total)).toBe(925);
-    expect(rupees(quote(4, [pct(5000)]).total)).toBe(1150);
-    expect(quote(3, [pct(5000)])).toMatchObject({ subtotal: 135_000, discount: 42_500, total: 92_500, offer: { discountType: "PERCENT", discountBps: 5000, amountOff: null } });
+  it("50% off: 2 h ₹750, 3 h ₹500 + ₹250 + ₹250 = ₹1,000, 4 h ₹1,250", () => {
+    expect(rupees(quote(2, [pct(5000)]).total)).toBe(750);
+    expect(rupees(quote(3, [pct(5000)]).total)).toBe(1000);
+    expect(rupees(quote(4, [pct(5000)]).total)).toBe(1250);
+    expect(quote(3, [pct(5000)])).toMatchObject({ subtotal: 150_000, discount: 50_000, total: 100_000, offer: { discountType: "PERCENT", discountBps: 5000, amountOff: null } });
   });
 
   it("rounds to the nearest paisa", () => {
-    expect(offerDiscount(pct(1250), 90_000, 50_000)).toBe(5_000); // 12.5% of ₹400
-    expect(offerDiscount(pct(333), 90_000, 50_000)).toBe(1_332); // 3.33% of ₹400 = ₹13.32
+    expect(offerDiscount(pct(1250), 100_000, 50_000)).toBe(6_250); // 12.5% of ₹500
+    expect(offerDiscount(pct(333), 100_000, 50_000)).toBe(1_665); // 3.33% of ₹500 = ₹16.65
   });
 });
 
 describe("fixed-amount discounts: once per booking, from the 2nd hour onwards", () => {
-  it("₹100 off: 2 h ₹800, 3 h ₹1,250, 4 h ₹1,700", () => {
-    expect([2, 3, 4].map((h) => rupees(quote(h, [fixed(100)]).total))).toEqual([800, 1250, 1700]);
+  it("₹100 off: 2 h ₹900, 3 h ₹1,400, 4 h ₹1,900", () => {
+    expect([2, 3, 4].map((h) => rupees(quote(h, [fixed(100)]).total))).toEqual([900, 1400, 1900]);
   });
 
-  it("₹200 off: 2 h ₹700, 3 h ₹1,150, 4 h ₹1,600", () => {
-    expect([2, 3, 4].map((h) => rupees(quote(h, [fixed(200)]).total))).toEqual([700, 1150, 1600]);
+  it("₹200 off: 2 h ₹800, 3 h ₹1,300, 4 h ₹1,800", () => {
+    expect([2, 3, 4].map((h) => rupees(quote(h, [fixed(200)]).total))).toEqual([800, 1300, 1800]);
   });
 
-  it("₹500 off never exceeds the hours after the first: 2 h only loses ₹400", () => {
-    expect(quote(2, [fixed(500)])).toMatchObject({ discount: 40_000, total: 50_000 });
-    expect([3, 4].map((h) => rupees(quote(h, [fixed(500)]).total))).toEqual([850, 1300]);
+  it("₹600 off never exceeds the hours after the first: 2 h only loses ₹500", () => {
+    expect(quote(2, [fixed(600)])).toMatchObject({ discount: 50_000, total: 50_000 });
+    expect([3, 4].map((h) => rupees(quote(h, [fixed(600)]).total))).toEqual([900, 1400]);
   });
 
   it("always leaves at least ₹1 to pay and never touches the first hour", () => {
@@ -91,9 +91,9 @@ describe("fixed-amount discounts: once per booking, from the 2nd hour onwards", 
 describe("one offer per booking: the biggest actual saving", () => {
   it("compares percentage and fixed offers on the booking itself", () => {
     const both = [pct(5000), fixed(300)];
-    expect(quote(2, both).offer?.id).toBe("f300"); // ₹300 > 50% of ₹400
-    expect(quote(3, both).offer?.id).toBe("p5000"); // 50% of ₹850 = ₹425 > ₹300
-    expect(quote(3, both).discount).toBe(42_500); // never stacked
+    expect(quote(2, both).offer?.id).toBe("f300"); // ₹300 > 50% of ₹500
+    expect(quote(3, both).offer?.id).toBe("p5000"); // 50% of ₹1,000 = ₹500 > ₹300
+    expect(quote(3, both).discount).toBe(50_000); // never stacked
   });
 
   it("keeps the narrowest scope on a tie", () => {

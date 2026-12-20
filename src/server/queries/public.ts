@@ -1,7 +1,7 @@
 import "server-only";
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/server/db";
-import { bookings, courts, payments, sports } from "@/server/db/schema";
+import { bookings, cashRefunds, courts, payments, sports } from "@/server/db/schema";
 import { verifyBookingAccess } from "@/server/security";
 import type { MonthlyPrices, RateCardCourt } from "@/lib/pricing";
 import { getBookingSettings, hoursOf } from "@/server/settings";
@@ -67,8 +67,6 @@ export async function getHomeData() {
       surface: court.surface,
       status: court.status,
       price1h: court.price1h,
-      price2h: court.price2h,
-      longerPrices: court.longerPrices,
       monthly,
       sport: { slug: sport.slug, name: sport.name },
       freeToday: snap?.freeToday ?? 0,
@@ -124,5 +122,10 @@ export async function findCustomerBooking(code: string, token: string | null | u
     .where(eq(payments.bookingId, row.booking.id))
     .orderBy(desc(payments.createdAt))
     .limit(1);
-  return { ...row, payment: payment ?? null };
+  const [cashRefund] = await db
+    .select({ amount: cashRefunds.amount, status: cashRefunds.status, refundedOn: cashRefunds.refundedOn })
+    .from(cashRefunds)
+    .where(eq(cashRefunds.bookingId, row.booking.id))
+    .limit(1);
+  return { ...row, payment: payment ?? null, cashRefund: cashRefund ?? null };
 }

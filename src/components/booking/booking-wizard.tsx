@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/field";
 import { Button, Spinner } from "@/components/ui/button";
 import { PICKLEBALL_NOTICE, sportContent } from "@/content/sports";
 import { priceForDuration } from "@/lib/booking/engine";
+import { hourlyBookingWindow } from "@/lib/booking/window";
 import { MONTHLY_OPENS_DAYS_BEFORE, MONTHLY_PLANS, monthlyPlanPrice, planLabel } from "@/lib/booking/monthly";
 import { HOURLY_PLAN as HOURLY, planParam, samePlan, type Plan } from "@/lib/booking/plan";
 import { describeHours, maxSlotsFor, slotLabel, slotsOf, type BookingHours, type Duration } from "@/lib/booking/rules";
@@ -213,6 +214,11 @@ export function BookingWizard({
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const slotsRef = useRef<HTMLDivElement>(null);
+  // Hourly bookings for next month open 3 days before it starts (the server enforces the same rule).
+  const nextMonthHint = useMemo(() => {
+    const { nextMonth } = hourlyBookingWindow(today);
+    return nextMonth.isOpen ? undefined : `Bookings for ${formatMonth(nextMonth.startDate)} open on ${formatDate(nextMonth.opensOn, "long")}.`;
+  }, [today]);
 
   const sportInfo = sports.find((s) => s.slug === sport) ?? null;
   const sportCourts = useMemo(() => listed.filter((c) => c.sport.slug === sport), [listed, sport]);
@@ -496,7 +502,7 @@ export function BookingWizard({
                             <>
                               {isMonthly && period && !period.isOpen ? null : <Availability court={c} count={count} loading={loading} where={where} />}
                               <span className="tabular font-medium text-ink">
-                                {formatMoney(c.price1h)}/1 h · {formatMoney(c.price2h)}/2 h
+                                {formatMoney(c.price1h)}/hour
                               </span>
                             </>
                           )}
@@ -518,7 +524,11 @@ export function BookingWizard({
               <StepBlock
                 n={N.date}
                 title={isMonthly ? "Rental start date" : "Select a date"}
-                hint={isMonthly ? `Monthly and long-term rentals run for whole calendar months, Monday to Saturday, starting on the 1st of the upcoming month. Booking for a month opens ${MONTHLY_OPENS_DAYS_BEFORE} days before it begins.` : undefined}
+                hint={
+                  isMonthly
+                    ? `Monthly and long-term rentals run for whole calendar months, Monday to Saturday, starting on the 1st of the upcoming month. Booking for a month opens ${MONTHLY_OPENS_DAYS_BEFORE} days before it begins.`
+                    : nextMonthHint
+                }
               >
                 {!isMonthly ? (
                   <DateSelector
@@ -578,7 +588,7 @@ export function BookingWizard({
                         <span className="block font-semibold">Book by the hour</span>
                         <span className="mt-0.5 block text-sm text-muted">Choose any free hours on your date, one or many in a row.</span>
                         <span className="tabular mt-1 block text-xs font-medium text-ink">
-                          {formatMoney(court.price1h)}/1 h · {formatMoney(court.price2h)}/2 h
+                          {formatMoney(court.price1h)}/hour
                         </span>
                       </span>
                       <Radio active={!isMonthly} />

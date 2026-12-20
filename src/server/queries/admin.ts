@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, count, desc, eq, gt, gte, ilike, inArray, isNull, lte, or, sql, sum, type SQL } from "drizzle-orm";
+import { aliasedTable, and, asc, count, desc, eq, gt, gte, ilike, inArray, isNull, lte, or, sql, sum, type SQL } from "drizzle-orm";
 import { db } from "@/server/db";
-import { auditLogs, bookingEvents, bookings, courtBlocks, courts, payments, sports, users, type BookingStatus, type PaymentStatus } from "@/server/db/schema";
+import { auditLogs, bookingEvents, bookings, cashRefunds, courtBlocks, courts, payments, sports, users, type BookingStatus, type PaymentStatus } from "@/server/db/schema";
 import { hourMarks } from "@/lib/booking/rules";
 import { AUDIT_ACTIONS, AUDIT_MODULES } from "@/lib/audit";
 import { addDays, DEFAULT_TIMEZONE, isValidISODate, nowMinutesInTz, rangesOverlap } from "@/lib/time";
@@ -271,7 +271,18 @@ export async function getBookingDetail(code: string) {
       .where(eq(bookingEvents.bookingId, row.booking.id))
       .orderBy(asc(bookingEvents.createdAt)),
   ]);
-  return { ...row, payments: paymentRows, events };
+  const recordedBy = aliasedTable(users, "recorded_by");
+  const completedBy = aliasedTable(users, "completed_by");
+  const [cash] = await db
+    .select({ refund: cashRefunds, recordedBy: recordedBy.name, completedBy: completedBy.name })
+    .from(cashRefunds)
+    .leftJoin(recordedBy, eq(recordedBy.id, cashRefunds.recordedById))
+    .leftJoin(completedBy, eq(completedBy.id, cashRefunds.completedById))
+    .where(eq(cashRefunds.bookingId, row.booking.id))
+    .limit(1);
+  // Who cancelled it: the actor of the (first) CANCELLED event.
+  const cancelledBy = events.find((e) => e.status === "CANCELLED")?.actor ?? null;
+  return { ...row, payments: paymentRows, events, cashRefund: cash ?? null, cancelledBy };
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */

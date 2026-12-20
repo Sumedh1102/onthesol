@@ -84,6 +84,8 @@ export const paymentPurpose = pgEnum("payment_purpose", ["BOOKING", "MEMBERSHIP"
 export const paymentMethod = pgEnum("payment_method", ["ONLINE", "CASH", "UPI", "CARD", "BANK_TRANSFER"]);
 export const notificationChannel = pgEnum("notification_channel", ["IN_APP", "EMAIL", "SMS", "WHATSAPP"]);
 export const deliveryStatus = pgEnum("delivery_status", ["QUEUED", "SENT", "FAILED", "SKIPPED"]);
+/** A cash refund of a cancelled booking: recorded as owed (PENDING) until the cash is handed over (COMPLETED). */
+export const cashRefundStatus = pgEnum("cash_refund_status", ["PENDING", "COMPLETED"]);
 
 /* ────────────────────────────────────────────────────────────────────────── */
 /* Helpers                                                                   */
@@ -487,6 +489,49 @@ export const payments = pgTable(
 );
 
 /** Webhook deliveries already processed (Razorpay retries and may send an event twice). */
+/**
+ * Cash refunds of cancelled bookings. A customer pays online through Razorpay; when an
+ * administrator cancels the booking the money is handed back in cash at the academy, never
+ * refunded through Razorpay. The original payment row stays exactly as Razorpay reported it
+ * (PAID); the refund lives here, one per booking, with a snapshot of the original payment.
+ */
+export const cashRefunds = pgTable(
+  "cash_refunds",
+  {
+    id: id(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .unique()
+      .references(() => bookings.id, { onDelete: "restrict" }),
+    /** The original online payment (kept as it is; see the snapshot columns below). */
+    paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "set null" }),
+    /** Snapshot of the original payment: Razorpay payment id (pay_…) and the amount paid (paise). */
+    originalPaymentReference: varchar("original_payment_reference", { length: 100 }),
+    originalAmount: integer("original_amount").notNull(),
+    /** Amount refunded in cash (paise). */
+    amount: integer("amount").notNull(),
+    /** Always CASH: these refunds are never sent through Razorpay. */
+    method: paymentMethod("method").notNull().default("CASH"),
+    status: cashRefundStatus("status").notNull().default("PENDING"),
+    /** The day the cash was handed to the customer (Asia/Kolkata); set only when COMPLETED. */
+    refundedOn: date("refunded_on", { mode: "string" }),
+    reason: varchar("reason", { length: 300 }).notNull(),
+    notes: text("notes"),
+    recordedById: uuid("recorded_by_id").references(() => users.id, { onDelete: "set null" }),
+    completedById: uuid("completed_by_id").references(() => users.id, { onDelete: "set null" }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("cash_refunds_status_idx").on(t.status),
+    index("cash_refunds_payment_idx").on(t.paymentId),
+    check("cash_refunds_amount", sql`${t.amount} > 0 AND ${t.amount} <= ${t.originalAmount}`),
+    check("cash_refunds_method_cash", sql`${t.method} = 'CASH'`),
+    check("cash_refunds_completed", sql`(${t.status} = 'COMPLETED') = (${t.refundedOn} IS NOT NULL AND ${t.completedAt} IS NOT NULL)`),
+  ],
+);
+
 export const paymentWebhookEvents = pgTable("payment_webhook_events", {
   /** x-razorpay-event-id */
   id: varchar("id", { length: 100 }).primaryKey(),
@@ -500,7 +545,7 @@ export const paymentWebhookEvents = pgTable("payment_webhook_events", {
 /* ────────────────────────────────────────────────────────────────────────── */
 
 /**
- * JSON documents: `booking` (hold minutes, advance days, booking hours — read by the rules
+ * JSON documents: `booking` (hold minutes, booking hours — read by the rules
  * trigger too), `notifications`, `catalogue` (applied catalogue revision, scripts/lib/setup.ts)
  * and, on demo databases only, `demo_data`.
  */
@@ -632,3 +677,5 @@ export type Offer = typeof offers.$inferSelect;
 export type MediaItem = typeof mediaItems.$inferSelect;
 export type OfferScope = (typeof offerScope.enumValues)[number];
 export type PaymentStatus = (typeof paymentStatus.enumValues)[number];
+export type CashRefund = typeof cashRefunds.$inferSelect;
+export type CashRefundStatus = (typeof cashRefundStatus.enumValues)[number];

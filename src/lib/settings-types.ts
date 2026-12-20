@@ -9,8 +9,6 @@ export type BookingSettings = {
   timezone: string;
   /** How long an unpaid booking holds its slot while the customer pays. */
   holdMinutes: number;
-  /** How many days ahead (including today) customers can book. */
-  advanceDays: number;
   /**
    * Daily booking window, minutes from midnight. The database trigger reads these two keys
    * from the same row (see normalizeBookingHours). Default 6:00 AM – 12:00 AM (closeMinute
@@ -30,7 +28,6 @@ export type NotificationSettings = {
 export const DEFAULT_BOOKING_SETTINGS: BookingSettings = {
   timezone: "Asia/Kolkata",
   holdMinutes: 10,
-  advanceDays: 30,
   ...DEFAULT_BOOKING_HOURS,
 };
 

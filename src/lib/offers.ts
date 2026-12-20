@@ -9,8 +9,8 @@ import { formatMoney } from "@/lib/format";
  * - Two kinds: a percentage (stored in basis points, 2000 = 20%) or a fixed amount (paise,
  *   given once per booking, not per hour).
  * - The first hour is never discounted: either kind applies only to the part of the price after
- *   the first hour (Badminton Court 1: ₹500 + ₹400 + ₹450 + …; 50% off 3 hours = ₹500 + ₹200 +
- *   ₹225 = ₹925; ₹100 off 3 hours = ₹1,250). A discount never exceeds that part, and the amount
+ *   the first hour (₹500/hour: 50% off 3 hours = ₹500 + ₹250 + ₹250 = ₹1,000; ₹100 off
+ *   3 hours = ₹1,400). A discount never exceeds that part, and the amount
  *   payable never drops below ₹1 (the smallest online payment).
  * - Offers apply to hourly bookings of at least `MIN_OFFER_SLOTS` (2) consecutive slots booked
  *   together; a single 1-hour slot is never discounted. Monthly and long-term plans are package
@@ -20,7 +20,7 @@ import { formatMoney } from "@/lib/format";
  * - Only active, non-archived offers apply, and only to the courts in their scope (every court,
  *   one sport's courts, or one court).
  * - Discounts never stack: when several offers apply, the one giving the biggest actual saving
- *   on that booking wins (a ₹500 fixed offer beats 50% on 2 hours, 50% beats ₹500 on 4 hours).
+ *   on that booking wins (₹300 off beats 50% on 2 hours, 50% beats ₹300 on 3 hours).
  */
 
 export const OFFER_SCOPES = ["ALL", "SPORT", "COURT"] as const;

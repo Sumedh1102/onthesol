@@ -1,14 +1,16 @@
 import { ArrowRight, Eye, Quote } from "lucide-react";
 import Image from "next/image";
 import facilityHall from "@/assets/images/facility-hall.webp";
+import founderPhoto from "@/assets/images/founder-darshan-baphna.webp";
 import { Wordmark } from "@/components/brand/wordmark";
 import { buttonClass } from "@/components/ui/button";
 import { site, whatsappHref } from "@/content/site";
 
 /**
  * About On The Sol: the academy's own text, word for word (do not shorten or rewrite it), in
- * three parts — About On The Sol, The Vision and Meet the Founder. No founder photo has been
- * provided, so the founder card uses his initials.
+ * three parts — About On The Sol, The Vision and Meet the Founder. The founder card shows the
+ * photograph the academy provided (src/assets/images/founder-darshan-baphna.webp: a head-and-
+ * shoulders crop of the original, otherwise unedited; don't replace it with stock imagery).
  */
 const ABOUT = {
   eyebrow: "ABOUT ON THE SOL",
@@ -29,7 +31,6 @@ const FOUNDER = {
   eyebrow: "MEET THE FOUNDER",
   name: "Darshan Baphna",
   role: "Founder, On The Sol",
-  initials: "DB",
   paragraphs: [
     "Sports have been a part of Darshan's life for as long as he can remember. Sports has shaped many of his experiences and deepened his love for sports.",
     "Having grown up with a passion for playing, he always understood the importance of having accessible spaces where people could come together and enjoy sports.",
@@ -84,23 +85,31 @@ export function AboutSection() {
 
       {/* 3 · Meet the Founder */}
       <div className="bg-paper px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
-        <article aria-labelledby="founder-name" className="mx-auto grid max-w-6xl overflow-hidden rounded-[var(--radius-card)] bg-white shadow-[var(--shadow-card)] md:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
-          <div className="relative flex flex-col items-center justify-center gap-4 bg-[linear-gradient(160deg,var(--color-ink)_0%,var(--color-ink-2,#12453a)_100%)] px-6 py-10 text-center text-white">
-            <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 bg-neon md:inset-y-0 md:right-0 md:left-auto md:h-auto md:w-1.5" />
-            <span aria-hidden className="display grid size-28 place-items-center rounded-full border-4 border-neon bg-white/5 text-[2.4rem] text-white">
-              {FOUNDER.initials}
-            </span>
-            <div>
+        <article aria-labelledby="founder-name" className="mx-auto grid max-w-6xl overflow-hidden rounded-[var(--radius-card)] bg-white shadow-[var(--shadow-card)] md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+          {/* The founder's photograph, with his name and role on a green band below it. */}
+          <figure className="relative flex flex-col bg-ink text-white">
+            <div className="relative aspect-[4/5] w-full overflow-hidden sm:aspect-[16/11] md:aspect-auto md:min-h-[24rem] md:flex-1">
+              <Image
+                src={founderPhoto}
+                alt={`${FOUNDER.name}, ${FOUNDER.role}`}
+                fill
+                sizes="(min-width: 768px) 22rem, 100vw"
+                quality={80}
+                placeholder="blur"
+                className="object-cover object-[50%_22%]"
+              />
+            </div>
+            <figcaption className="relative border-t-4 border-neon px-6 py-5">
               <p className="eyebrow text-neon">{FOUNDER.eyebrow}</p>
-              <h3 id="founder-name" className="display mt-2 text-[1.75rem] leading-tight">
+              <h3 id="founder-name" className="display mt-1.5 text-[1.6rem] leading-tight">
                 {FOUNDER.name}
               </h3>
-              <p className="mt-1 text-sm font-semibold text-white/75">{FOUNDER.role}</p>
-            </div>
-          </div>
+              <p className="mt-1 text-sm font-semibold text-white/80">{FOUNDER.role}</p>
+            </figcaption>
+          </figure>
           <div className="relative px-6 py-9 sm:px-10 sm:py-12">
             <Quote aria-hidden className="absolute top-6 right-6 size-12 text-sun-soft sm:size-16" strokeWidth={1.5} />
-            <p className="text-sm font-semibold text-neon-ink">
+            <p className="pr-14 text-sm font-semibold text-neon-ink sm:pr-20">
               {FOUNDER.name} | {FOUNDER.role}
             </p>
             <div className="mt-4 space-y-4 text-base leading-relaxed text-muted sm:text-[1.05rem]">

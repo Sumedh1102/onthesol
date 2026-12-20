@@ -31,7 +31,7 @@ function structuredData(data: Awaited<ReturnType<typeof getHomeData>>) {
     const what = row.courtLabel || row.surface ? `${row.sportName} ${[row.courtLabel, row.surface].filter(Boolean).join(" – ")}` : row.sportName;
     return [
       { "@type": "Offer", name: `${what} court rental — 1 hour`, price: rupees(row.price1h), priceCurrency: "INR", category: "Hourly court rental" },
-      { "@type": "Offer", name: `${what} court rental — 2 hours`, price: rupees(row.price2h), priceCurrency: "INR", category: "Hourly court rental" },
+      { "@type": "Offer", name: `${what} court rental — 2 hours`, price: rupees(row.price1h * 2), priceCurrency: "INR", category: "Hourly court rental" },
     ];
   });
   const address = site.contact.addressLines.filter((l) => !isPlaceholder(l));

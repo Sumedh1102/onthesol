@@ -4,9 +4,8 @@ import { BookLink } from "@/components/booking/selection-context";
 import { SportIcon } from "@/components/booking/sport-icon";
 import { buttonClass } from "@/components/ui/button";
 import { mailHref, site, telHref } from "@/content/site";
-import { twoHourSaving } from "@/lib/booking/engine";
 import { formatMoney } from "@/lib/format";
-import { HOURLY_TERMS, MONTHLY_TERMS, monthlySavings, multiHourRate, tariffRows, type TariffRow } from "@/lib/pricing";
+import { HOURLY_TERMS, MONTHLY_TERMS, monthlySavings, rowPrice, tariffRows, type TariffRow } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import type { PublicCourt } from "@/server/queries/public";
 import { SectionHeading } from "./section-heading";
@@ -40,29 +39,11 @@ function RowLabel({ row }: { row: TariffRow }) {
   );
 }
 
-/**
- * Longer bookings: "3+ hours ₹450/hour" when every package is the same hourly rate, else
- * "3 hours ₹1,450" for each longer package of a row (none when the court has none).
- */
-function LongerPackages({ row, className }: { row: TariffRow; className?: string }) {
-  const rate = multiHourRate(row);
-  if (rate === null && !row.longerPrices.length) return null;
-  if (rate !== null) {
-    return (
-      <span className={cn("block text-[0.72rem] font-semibold text-muted", className)}>
-        <span className="block whitespace-nowrap">
-          3+ hours <span className="tabular text-ink">{formatMoney(rate)}/hour</span>
-        </span>
-      </span>
-    );
-  }
+/** "Every extra hour ₹500": hourly bookings cost the same for every hour. */
+function ExtraHours({ row, className }: { row: TariffRow; className?: string }) {
   return (
-    <span className={cn("block text-[0.72rem] font-semibold text-muted", className)}>
-      {row.longerPrices.map((p, i) => (
-        <span key={i} className="block whitespace-nowrap">
-          {i + 3} hours <span className="tabular text-ink">{formatMoney(p)}</span>
-        </span>
-      ))}
+    <span className={cn("block text-[0.72rem] font-semibold whitespace-nowrap text-muted", className)}>
+      Each extra hour <span className="tabular text-ink">{formatMoney(row.price1h)}</span>
     </span>
   );
 }
@@ -79,7 +60,7 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
   return (
     <div className="hidden overflow-hidden rounded-[var(--radius-card)] border border-line bg-white shadow-[var(--shadow-card)] lg:block">
       <table className="w-full border-collapse text-left">
-        <caption className="sr-only">Court rental prices in Indian rupees: hourly rental (package prices for 1, 2 or more consecutive hours) and monthly rental plans (Monday to Saturday)</caption>
+        <caption className="sr-only">Court rental prices in Indian rupees: hourly rental (the same rate for every hour booked) and monthly rental plans (Monday to Saturday)</caption>
         <colgroup>
           <col className="w-[28%]" />
           <col span={2} className="bg-paper/70" />
@@ -105,7 +86,7 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
           </tr>
           <tr className="text-[0.72rem] font-semibold tracking-[0.12em] text-ink-muted uppercase">
             {HOURLY_TERMS.map((t, i) => (
-              <th key={t.key} scope="col" className={cn("px-2 pt-1 pb-3 text-center whitespace-nowrap", i === 0 && "border-l border-ink-line")}>
+              <th key={t.slots} scope="col" className={cn("px-2 pt-1 pb-3 text-center whitespace-nowrap", i === 0 && "border-l border-ink-line")}>
                 {t.label}
               </th>
             ))}
@@ -119,7 +100,6 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
         <tbody className="divide-y divide-line">
           {rows.map((row) => {
             const target = bookTarget(row);
-            const saving = twoHourSaving(row);
             const planSavings = monthlySavings(row.monthly);
             return (
               <tr key={row.key} id={`price-${row.key.replace(/[^a-z0-9-]/g, "-")}`}>
@@ -130,9 +110,8 @@ function PricingTable({ rows }: { rows: TariffRow[] }) {
                   <span className="tabular text-xl font-bold">{formatMoney(row.price1h)}</span>
                 </td>
                 <td className="px-4 py-5 text-center">
-                  <span className="tabular block text-xl font-bold">{formatMoney(row.price2h)}</span>
-                  {saving > 0 ? <span className="mt-1 block text-[0.7rem] font-bold text-neon-ink">Save {formatMoney(saving)}</span> : null}
-                  <LongerPackages row={row} className="mt-1.5" />
+                  <span className="tabular block text-xl font-bold">{formatMoney(rowPrice(row, 2))}</span>
+                  <ExtraHours row={row} className="mt-1.5" />
                 </td>
                 {MONTHLY_TERMS.map((t, i) => (
                   <td key={t.key} className={cn("px-4 py-5 text-center", i === 0 && "border-l border-line")}>
@@ -164,7 +143,6 @@ function PricingCards({ rows }: { rows: TariffRow[] }) {
     <ul className="grid gap-4 sm:grid-cols-2 lg:hidden">
       {rows.map((row) => {
         const target = bookTarget(row);
-        const saving = twoHourSaving(row);
         const planSavings = monthlySavings(row.monthly);
         return (
           <li key={row.key} className="flex flex-col card">
@@ -173,18 +151,15 @@ function PricingCards({ rows }: { rows: TariffRow[] }) {
             </div>
             <dl className="grid grid-cols-2 divide-x divide-line border-b border-line">
               {HOURLY_TERMS.map((t) => (
-                <div key={t.key} className="px-5 py-4">
+                <div key={t.slots} className="px-5 py-4">
                   <dt className="eyebrow text-[0.66rem] text-subtle">{t.label}</dt>
-                  <dd className="tabular mt-1 text-2xl font-bold">{formatMoney(row[t.key])}</dd>
-                  {t.key === "price2h" && saving > 0 ? <dd className="mt-0.5 text-xs font-bold text-neon-ink">Save {formatMoney(saving)}</dd> : null}
+                  <dd className="tabular mt-1 text-2xl font-bold">{formatMoney(rowPrice(row, t.slots))}</dd>
                 </div>
               ))}
             </dl>
-            {row.longerPrices.length || multiHourRate(row) !== null ? (
-              <div className="border-b border-line px-5 py-3">
-                <LongerPackages row={row} />
-              </div>
-            ) : null}
+            <div className="border-b border-line px-5 py-3">
+              <ExtraHours row={row} />
+            </div>
             <div className="px-5 pt-4 pb-5">
               <p className="eyebrow text-[0.66rem] text-subtle">Monthly · Mon – Sat</p>
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
@@ -240,7 +215,7 @@ export function RentalPricing({ courts }: { courts: PublicCourt[] }) {
             <p className="rounded-[var(--radius-card)] border border-dashed border-line-strong p-8 text-center text-muted">Prices will be published soon.</p>
           )}
         </div>
-        <p className="mt-4 text-xs text-subtle">All prices in Indian rupees. Hourly prices are package prices for the whole booking (two consecutive hours cost the 2-hour price, not two 1-hour prices). Book as many consecutive hours as are free; a length without its own package is charged the best combination of the packages shown.</p>
+        <p className="mt-4 text-xs text-subtle">All prices in Indian rupees. Hourly bookings cost the same for every hour: book as many consecutive hours as are free and pay the hourly rate for each one.</p>
 
         {/* Hourly or monthly: what to do next. */}
         <div className="mt-12 grid gap-5 md:grid-cols-2">

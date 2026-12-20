@@ -15,13 +15,15 @@ export function isStaffRole(value: unknown): value is StaffRole {
 const SUPERVISOR_PERMISSIONS = [
   "dashboard.view",
   "bookings.view",
-  "bookings.cancel", // without a refund
+  "bookings.cancel", // unpaid bookings only (holds awaiting payment)
   "payments.view", // read-only
   "account.password",
 ] as const;
 
 const ADMIN_ONLY_PERMISSIONS = [
-  "bookings.refund",
+  "bookings.refund", // Razorpay refund of a booking that is no longer active (e.g. a late payment)
+  "bookings.cancel_paid", // cancel a paid / confirmed booking
+  "bookings.cash_refund", // record and complete cash refunds
   "courts.view", // the Courts section: schedules, rate cards, court pages
   "courts.block", // maintenance / event blocks
   "courts.edit", // court status, copy and hourly/monthly prices

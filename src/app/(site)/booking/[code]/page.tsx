@@ -20,7 +20,9 @@ export const metadata: Metadata = { title: "Your booking", robots: { index: fals
 
 type View = { tone: "success" | "pending" | "ended"; title: string; text: string };
 
-function viewFor(status: string, refundStatus: string | null | undefined, holdActive: boolean, emailOn: boolean): View {
+type CashRefundView = { amount: number; status: "PENDING" | "COMPLETED"; refundedOn: string | null } | null;
+
+function viewFor(status: string, refundStatus: string | null | undefined, holdActive: boolean, emailOn: boolean, cash: CashRefundView = null): View {
   switch (status) {
     case "CONFIRMED":
     case "PAID":
@@ -41,6 +43,16 @@ function viewFor(status: string, refundStatus: string | null | undefined, holdAc
         text: "The payment wasn't completed in time, so the slot was released. If money was deducted from your account, contact us with your booking reference.",
       };
     case "CANCELLED":
+      if (cash) {
+        return {
+          tone: "ended",
+          title: "Booking cancelled",
+          text:
+            cash.status === "COMPLETED"
+              ? `This booking was cancelled by the academy. Your refund of ${formatMoney(cash.amount)} has been given to you in cash${cash.refundedOn ? ` on ${formatDate(cash.refundedOn, "long")}` : ""}.`
+              : `This booking was cancelled by the academy. Your refund of ${formatMoney(cash.amount)} will be given to you in cash at the academy (pending).`,
+        };
+      }
       return {
         tone: "ended",
         title: "Booking cancelled",
@@ -59,11 +71,11 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
   const token = typeof t === "string" ? t : null;
   const found = await findCustomerBooking(code, token);
   if (!found || !token) notFound();
-  const { booking, court, sport, payment } = found;
+  const { booking, court, sport, payment, cashRefund } = found;
 
   const holdActive = !!booking.holdExpiresAt && booking.holdExpiresAt.getTime() > Date.now();
   const emailOn = !!process.env.RESEND_API_KEY && (await getSetting("notifications")).email;
-  const view = viewFor(booking.status, payment?.refundStatus, holdActive, emailOn);
+  const view = viewFor(booking.status, payment?.refundStatus, holdActive, emailOn, cashRefund);
   const duration = booking.endMinute - booking.startMinute;
 
   const rows: [string, string][] = [
@@ -163,7 +175,14 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
             </div>
           ) : null}
 
-          {payment?.refundStatus ? (
+          {cashRefund ? (
+            <div className="border-t border-line px-6 py-4 text-sm sm:px-10">
+              <Badge tone={cashRefund.status === "COMPLETED" ? "success" : "warning"}>{cashRefund.status === "COMPLETED" ? "Cash refunded" : "Cash refund pending"}</Badge>
+              <span className="ml-2 text-muted">
+                {formatMoney(cashRefund.amount)} · refund method: cash{cashRefund.refundedOn ? ` · ${formatDate(cashRefund.refundedOn, "long")}` : ""}
+              </span>
+            </div>
+          ) : payment?.refundStatus ? (
             <div className="border-t border-line px-6 py-4 text-sm sm:px-10">
               <Badge tone={payment.refundStatus === "processed" ? "success" : payment.refundStatus === "failed" ? "danger" : "warning"}>
                 Refund {payment.refundStatus === "requested" ? "requested" : payment.refundStatus}

@@ -56,11 +56,11 @@ test("home page: hero, sports, live courts, rate card, no errors or overflow", a
   const table = page.locator("#pricing table");
   await expect(table.locator("tbody tr")).toHaveCount(5);
   const rows: [RegExp, string[]][] = [
-    [/Green Mat/, ["₹500", "₹900", "₹7,000", "₹19,500", "₹37,500", "₹72,000"]],
-    [/Wooden Finish/, ["₹400", "₹700", "₹6,000", "₹16,500", "₹31,500", "₹60,000"]],
-    [/Pickleball/, ["₹400", "₹700", "₹5,500", "₹15,000", "₹27,500", "₹50,000"]],
-    [/Basketball/, ["₹700", "₹1,300", "₹7,000", "₹19,500", "₹37,500", "₹72,000"]],
-    [/Table Tennis/, ["₹400", "₹700", "₹4,500", "₹12,500", "₹24,000", "₹45,000"]],
+    [/Green Mat/, ["₹500", "₹1,000", "₹7,000", "₹19,500", "₹37,500", "₹72,000"]],
+    [/Wooden Finish/, ["₹400", "₹800", "₹6,000", "₹16,500", "₹31,500", "₹60,000"]],
+    [/Pickleball/, ["₹400", "₹800", "₹5,500", "₹15,000", "₹27,500", "₹50,000"]],
+    [/Basketball/, ["₹700", "₹1,400", "₹7,000", "₹19,500", "₹37,500", "₹72,000"]],
+    [/Table Tennis/, ["₹400", "₹800", "₹4,500", "₹12,500", "₹24,000", "₹45,000"]],
   ];
   for (const [label, prices] of rows) {
     const cells = await table.locator("tbody tr", { has: page.getByRole("rowheader", { name: label }) }).locator("td").allInnerTexts();
@@ -117,7 +117,7 @@ test("sports open their own booking page; book buttons pre-select the court; hou
   await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Badminton Court 2/ })).toHaveAttribute("aria-pressed", "true");
   await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Badminton Court 2/ })).toContainText("Wooden Finish (2.5 mm)");
 
-  // No counter: the customer clicks the slot boxes; prices are the court's cumulative packages.
+  // No counter: the customer clicks the slot boxes; every hour costs the court's hourly rate.
   await book.locator(`[data-date="${D2}"]`).click();
   await expect(book.getByRole("group", { name: "Number of slots" })).toHaveCount(0);
   const grid = book.getByRole("list", { name: "Time slots" });
@@ -135,20 +135,21 @@ test("sports open their own booking page; book buttons pre-select the court; hou
   await expect(picked.getByTestId("slot-time")).toHaveText("1:00 PM – 2:00 PM");
   await expect(picked.getByTestId("slot-duration")).toHaveText("1 slot · 1 hour");
   await expect(picked.getByTestId("slot-total")).toHaveText("₹400");
-  // Adding 2 PM: the 2-slot package, not ₹400 + ₹400.
+  // Adding 2 PM: ₹400 + ₹400.
   await box("2:00 PM").click();
   await expect(picked.getByTestId("slot-time")).toHaveText("1:00 PM – 3:00 PM");
   await expect(picked.getByTestId("slot-duration")).toHaveText("2 slots · 2 hours");
-  await expect(picked.getByTestId("slot-total")).toHaveText("₹700");
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹800");
   const summary = page.getByRole("complementary", { name: "Booking summary" });
   await expect(summary).toContainText("1:00 PM – 3:00 PM");
-  await expect(summary).toContainText("₹700");
-  // A third hour adds half the 2-hour price: ₹700 + ₹350.
+  await expect(summary).toContainText("₹800");
+  // A third hour adds another ₹400.
   await box("3:00 PM").click();
   await expect(picked.getByTestId("slot-time")).toHaveText("1:00 PM – 4:00 PM");
-  await expect(picked.getByTestId("slot-total")).toHaveText("₹1,050");
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹1,200");
+  await expect(picked.getByTestId("slot-rate")).toHaveText("₹400/hour × 3 hours");
   await expect(summary).toContainText("3 slots");
-  await expect(summary).toContainText("₹1,050");
+  await expect(summary).toContainText("₹1,200");
   // Clicking the first selected hour removes it; a later hour fills the hours in between.
   await box("1:00 PM").click();
   await expect(picked.getByTestId("slot-time")).toHaveText("2:00 PM – 4:00 PM");
@@ -160,8 +161,8 @@ test("sports open their own booking page; book buttons pre-select the court; hou
   await box("11:00 PM").click();
   await expect(picked.getByTestId("slot-time")).toHaveText("2:00 PM – 12:00 AM");
 
-  // The API agrees: badminton court 1 costs ₹500 for one slot, then ₹450 an hour (₹900, ₹1,350, ₹1,800).
-  for (const [duration, price] of [[60, 50_000], [120, 90_000], [180, 135_000], [240, 180_000]] as const) {
+  // The API agrees: badminton court 1 costs ₹500 for every hour (₹500, ₹1,000, ₹1,500, ₹2,000, ₹2,500).
+  for (const [duration, price] of [[60, 50_000], [120, 100_000], [180, 150_000], [240, 200_000], [300, 250_000]] as const) {
     const availability = await (await request.get(`/api/availability?date=${D2}&duration=${duration}&court=badminton-court-1`)).json();
     expect(new Set(availability.courts[0].slots.map((s: { price: number }) => s.price))).toEqual(new Set([price]));
     expect(availability.courts[0].slots[0].startMinute).toBe(360);
@@ -193,11 +194,11 @@ test("books a one-hour table tennis slot end to end", async ({ page, request, co
   const book = page.locator("#book");
   await expect(book.getByRole("group", { name: "Court" }).getByRole("button", { name: /Table Tennis Table 1/ })).toHaveAttribute("aria-pressed", "true");
 
-  // Clicking slots: exact package prices from the table tennis price list.
+  // Clicking slots: the table's hourly rate for every hour.
   await book.locator(`[data-date="${D2}"]`).click();
   const picked = book.getByTestId("slot-selection");
   await pickSlots(page, "6:00 PM", 2);
-  await expect(picked.getByTestId("slot-total")).toHaveText("₹700");
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹800");
   await book.getByRole("button", { name: /^7:00 PM to 8:00 PM, selected/ }).click(); // back to one hour
   await expect(picked.getByTestId("slot-total")).toHaveText("₹400");
 
@@ -280,17 +281,17 @@ test("books a two-hour pickleball slot end to end and locks it", async ({ page, 
   const summary = page.getByRole("complementary", { name: "Booking summary" });
   await expect(summary).toContainText("Pickleball Court 1");
   await expect(summary).toContainText("7:00 PM – 9:00 PM");
-  await expect(summary).toContainText("₹700");
+  await expect(summary).toContainText("₹800");
   await summary.getByRole("button", { name: "Continue" }).click();
 
   await fillDetails(page);
   const review = page.getByRole("dialog", { name: "Review booking" });
-  for (const text of ["Pickleball", "Pickleball Court 1", "7:00 PM", "9:00 PM", "2 hours", "₹700", "Paddle included. Ball needs to be purchased separately."]) await expect(review).toContainText(text);
-  await page.getByRole("button", { name: /Pay ₹700 securely/ }).click();
+  for (const text of ["Pickleball", "Pickleball Court 1", "7:00 PM", "9:00 PM", "2 hours", "₹800", "Paddle included. Ball needs to be purchased separately."]) await expect(review).toContainText(text);
+  await page.getByRole("button", { name: /Pay ₹800 securely/ }).click();
 
   const checkout = page.getByRole("dialog", { name: /Razorpay Checkout/ });
   await expect(checkout).toBeVisible();
-  await expect(checkout.locator("[data-amount]")).toHaveText("70000"); // paise, from the server
+  await expect(checkout.locator("[data-amount]")).toHaveText("80000"); // paise, from the server
   await expect(checkout.locator("[data-key]")).toHaveText(E2E.keyId); // only the public key id reaches the browser
   await checkout.getByRole("button", { name: "Pay", exact: true }).click();
 
@@ -341,25 +342,25 @@ test("closing checkout doesn't confirm; choosing another slot releases the hold"
   await expect(page.locator("#book").getByRole("button", { name: /^10:00 AM to/ })).toBeEnabled();
 });
 
-test("cancelled checkout: says so, then 'Try payment again' pays and confirms (₹450/hour pricing shown)", async ({ page, consoleErrors }) => {
+test("cancelled checkout: says so, then 'Try payment again' pays and confirms (₹500/hour pricing shown)", async ({ page, consoleErrors }) => {
   await freshBookingWindow();
   await page.goto("/#book");
   await chooseSlot(page, { sport: "Badminton", court: "Badminton Court 1", date: D3, slots: 3, start: "2:00 PM" });
   const picked = page.locator("#book").getByTestId("slot-selection");
-  await expect(picked.getByTestId("slot-total")).toHaveText("₹1,350");
-  await expect(picked.getByTestId("slot-rate")).toHaveText("₹450/hour × 3 hours");
-  // Removing the last hour updates the price at once: 2 hours = ₹900.
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹1,500");
+  await expect(picked.getByTestId("slot-rate")).toHaveText("₹500/hour × 3 hours");
+  // Removing the last hour updates the price at once: 2 hours = ₹1,000.
   await page.locator("#book").getByRole("list", { name: "Time slots" }).locator(`[data-start="${16 * 60}"]`).click();
-  await expect(picked.getByTestId("slot-total")).toHaveText("₹900");
-  await expect(picked.getByTestId("slot-rate")).toHaveText("₹450/hour × 2 hours");
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹1,000");
+  await expect(picked.getByTestId("slot-rate")).toHaveText("₹500/hour × 2 hours");
   await page.getByRole("complementary", { name: "Booking summary" }).getByRole("button", { name: "Continue" }).click();
   await fillDetails(page);
   const review = page.getByRole("dialog", { name: "Review booking" });
-  await expect(review).toContainText("₹450/hour × 2 hours");
+  await expect(review).toContainText("₹500/hour × 2 hours");
   await expect(review.getByRole("link", { name: /cancellation/i })).toHaveCount(0);
-  await page.getByRole("button", { name: /Pay ₹900 securely/ }).click();
+  await page.getByRole("button", { name: /Pay ₹1,000 securely/ }).click();
   const checkout = page.getByRole("dialog", { name: /Razorpay Checkout/ });
-  await expect(checkout.locator("[data-amount]")).toHaveText("90000");
+  await expect(checkout.locator("[data-amount]")).toHaveText("100000");
   await checkout.getByRole("button", { name: "Close" }).click();
 
   const notPaid = page.getByRole("dialog", { name: "Payment not completed" });
@@ -369,8 +370,8 @@ test("cancelled checkout: says so, then 'Try payment again' pays and confirms (�
   await page.getByRole("dialog", { name: /Razorpay Checkout/ }).getByRole("button", { name: "Pay", exact: true }).click();
   await expect(page).toHaveURL(/\/booking\/SP-[A-Z0-9]{6}\?t=/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Booking confirmed");
-  await expect(page.locator("main")).toContainText("₹450/hour × 2 hours");
-  await expect(page.locator("main")).toContainText("₹900");
+  await expect(page.locator("main")).toContainText("₹500/hour × 2 hours");
+  await expect(page.locator("main")).toContainText("₹1,000");
   await expect(page.getByRole("link", { name: /cancellation/i })).toHaveCount(0);
   expect(consoleErrors).toEqual([]);
 });
@@ -444,7 +445,7 @@ test("guards: tampered prices are ignored and booking pages need their access to
   expect(cross.status()).toBe(403);
 });
 
-test("admin: login required, dashboard shows real bookings, cancel with refund", async ({ page }) => {
+test("admin: login required, dashboard shows real bookings, cancel with a manual cash refund", async ({ page }) => {
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/admin\/login$/);
   await page.goto("/dashboard/attendance");
@@ -473,14 +474,35 @@ test("admin: login required, dashboard shows real bookings, cancel with refund",
   await expect(row).toContainText("Paid");
   await row.getByRole("link").first().click();
 
+  // Cancelling a paid booking: a confirmation window with the booking's details and the cash refund.
   await expect(page.getByRole("heading", { name: "Cancel booking" })).toBeVisible();
-  await page.getByLabel("Reason").fill("Court resurfacing");
-  await page.getByLabel(/Cancel and refund in full/).check();
-  await page.getByLabel(/I understand/).check();
-  await page.getByRole("button", { name: /Cancel & refund ₹700/ }).click();
-  await expect(page.getByText("Booking cancelled and a full refund was requested from Razorpay.")).toBeVisible();
-  await expect(page.locator("main")).toContainText("Refunded");
-  await expect(page.locator("main")).toContainText(/Refund rfnd_\w+ · processed/);
+  await page.getByRole("button", { name: "Cancel booking" }).click();
+  const dialog = page.getByRole("dialog", { name: /Cancel booking SP-/ });
+  for (const text of ["Asha Verma", "+919876543210", "Pickleball", "Pickleball Court 1", "7:00 – 9:00 PM", "2 hours", "₹800", "pay_", "SP-"]) await expect(dialog).toContainText(text);
+  await expect(dialog.getByLabel("Refund amount (₹)")).toHaveValue("800");
+  await dialog.getByLabel("Cancellation reason").fill("Court resurfacing");
+  await dialog.getByLabel(/^Pending/).check();
+  await dialog.getByLabel("Additional notes").fill("Customer collects on Friday");
+  const confirmButton = dialog.getByRole("button", { name: "Confirm cancellation" });
+  await expect(confirmButton).toBeDisabled();
+  await dialog.getByLabel(/I confirm this cancellation/).check();
+  await confirmButton.click();
+  await expect(page.getByText(/Booking cancelled and the slot is free again\. The cash refund is recorded as pending/)).toBeVisible();
+  const main = page.locator("main");
+  await expect(main).toContainText("Cancelled");
+  await expect(main).toContainText("Court resurfacing");
+  await expect(main).toContainText(/Original payment: Razorpay/);
+  await expect(main).not.toContainText(/rfnd_/); // nothing was refunded online
+  await expect(page.getByRole("heading", { name: "Cash refund", exact: true })).toBeVisible();
+
+  // Once the cash is handed over: mark it as refunded (only after ticking the confirmation).
+  const complete = page.getByRole("button", { name: "Mark as cash refunded" });
+  await expect(complete).toBeDisabled();
+  await page.getByLabel(/I have handed ₹800 in cash/).check();
+  await complete.click();
+  await expect(page.getByText("Cash refund recorded as handed over to the customer.")).toBeVisible();
+  await expect(main).toContainText("Cash refunded");
+  await expect(main).toContainText(/Handed over \(recorded\)[\s\S]*· by /);
   await expect(page.getByRole("heading", { name: "Cancel booking" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -552,7 +574,9 @@ test("monthly booking: plan prices, the 3-day opening rule on the page and in th
 });
 
 test("admin offer: created in the dashboard, shown before payment and charged by Razorpay", async ({ page, request, consoleErrors }) => {
-  const D5 = dayFromToday(5);
+  // The offer starts 3 days from now (always inside the hourly booking window); the day before it gets no discount.
+  const D5 = dayFromToday(3);
+  const BEFORE = dayFromToday(2);
   // Every test books from the same IP: start this one with a fresh booking rate-limit window.
   const pool = new Pool({ connectionString: process.env.E2E_DATABASE_URL, max: 1 });
   await pool.query("DELETE FROM rate_limits WHERE key LIKE 'booking:%'");
@@ -563,66 +587,66 @@ test("admin offer: created in the dashboard, shown before payment and charged by
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/admin$/);
 
-  // Offers & Discounts: create "Summer Special", 20%, all sports, valid D5 – D5 + 2.
+  // Offers & Discounts: create "Summer Special", 20%, all sports, valid D5 – today + 7.
   await page.getByRole("link", { name: "Offers & Discounts" }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "Offers & Discounts" })).toBeVisible();
   await page.getByRole("link", { name: "Create New Offer" }).first().click();
   await page.getByLabel("Offer name").fill("Summer Special");
   await page.getByRole("button", { name: "20%" }).click();
   await page.getByLabel("Valid from").fill(D5);
-  await page.getByLabel("Valid until").fill(dayFromToday(4)); // before the start: refused
+  await page.getByLabel("Valid until").fill(BEFORE); // before the start: refused
   await expect(page.getByText("The end date can't be earlier than the start date.")).toBeVisible();
   await page.getByLabel("Valid until").fill(dayFromToday(7));
   await page.getByRole("button", { name: "Create Offer" }).click();
   await expect(page).toHaveURL(/\/admin\/offers\?notice=created/);
   const row = page.getByRole("row", { name: /Summer Special/ });
   await expect(row).toContainText("20%");
-  await expect(row).toContainText("Scheduled"); // starts in 5 days
+  await expect(row).toContainText("Scheduled"); // starts in 3 days
   await expect(row).toContainText("All sports");
 
   // A booking date before the offer gets no discount; on its dates the stepper shows it.
   await page.goto("/book/badminton?court=badminton-court-1");
   const book = page.locator("#book");
-  await book.locator(`[data-date="${dayFromToday(4)}"]`).click();
+  await book.locator(`[data-date="${BEFORE}"]`).click();
   await pickSlots(page, "9:00 AM", 3);
   const picked = book.getByTestId("slot-selection");
-  await expect(picked.getByTestId("slot-total")).toHaveText("₹1,350");
+  await expect(picked.getByTestId("slot-total")).toHaveText("₹1,500");
   await expect(picked).not.toContainText("Summer Special");
-  await chooseSlot(page, { sport: "Badminton", court: "Badminton Court 1", date: D5, slots: 3, start: "9:00 AM" });
-  await expect(picked.getByTestId("slot-total")).toContainText("₹1,180"); // 20% off the 2nd and 3rd hours (₹850) only
-  await expect(picked.getByTestId("slot-total")).toContainText("₹1,350");
-  await expect(picked).toContainText("Summer Special (20% OFF from the 2nd hour) applied: you save ₹170");
+  await chooseSlot(page, { sport: "Badminton", court: "Badminton Court 1", date: D5, slots: 3, start: "6:00 AM" });
+  await expect(picked.getByTestId("slot-total")).toContainText("₹1,300"); // 20% off the 2nd and 3rd hours (₹1,000) only
+  await expect(picked.getByTestId("slot-total")).toContainText("₹1,500");
+  await expect(picked).toContainText("Summer Special (20% OFF from the 2nd hour) applied: you save ₹200");
   const summary = page.getByRole("complementary", { name: "Booking summary" });
-  for (const text of ["Badminton", "Badminton Court 1", "9:00 AM", "3 slots", "3 hours", "Base amount", "₹1,350", "Summer Special (20% OFF)", "−₹170", "Final amount", "₹1,180"]) {
+  for (const text of ["Badminton", "Badminton Court 1", "6:00 AM", "3 slots", "3 hours", "Base amount", "₹1,500", "Summer Special (20% OFF)", "−₹200", "Final amount", "₹1,300"]) {
     await expect(summary).toContainText(text);
   }
   await summary.getByRole("button", { name: "Continue" }).click();
   await fillDetails(page);
   const review = page.getByRole("dialog", { name: "Review booking" });
-  for (const text of ["Number of slots", "3 slots", "Total duration", "3 hours", "₹1,350", "Summer Special (20% OFF)", "−₹170", "Final payable amount", "₹1,180"]) {
+  for (const text of ["Number of slots", "3 slots", "Total duration", "3 hours", "₹1,500", "Summer Special (20% OFF)", "−₹200", "Final payable amount", "₹1,300"]) {
     await expect(review).toContainText(text);
   }
-  await page.getByRole("button", { name: /Pay ₹1,180 securely/ }).click();
+  await page.getByRole("button", { name: /Pay ₹1,300 securely/ }).click();
   const checkout = page.getByRole("dialog", { name: /Razorpay Checkout/ });
-  await expect(checkout.locator("[data-amount]")).toHaveText("118000"); // Razorpay gets the discounted amount
+  await expect(checkout.locator("[data-amount]")).toHaveText("130000"); // Razorpay gets the discounted amount
   await checkout.getByRole("button", { name: "Pay", exact: true }).click();
 
   await expect(page).toHaveURL(/\/booking\/SP-[A-Z0-9]{6}\?t=/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Booking confirmed");
   const main = page.locator("main");
-  for (const text of ["3 slots (3 hours)", "Base amount", "₹1,350", "Summer Special (20% OFF)", "−₹170", "Final amount paid", "₹1,180"]) await expect(main).toContainText(text);
+  for (const text of ["3 slots (3 hours)", "Base amount", "₹1,500", "Summer Special (20% OFF)", "−₹200", "Final amount paid", "₹1,300"]) await expect(main).toContainText(text);
 
   // All three hours are taken now.
   const after = await (await request.get(`/api/availability?date=${D5}&duration=60&court=badminton-court-1`)).json();
   const taken = after.courts[0].slots.filter((s: { state: string }) => s.state === "BOOKED").map((s: { startMinute: number }) => s.startMinute);
-  expect(taken).toEqual([540, 600, 660]);
+  expect(taken.filter((m: number) => m < 9 * 60)).toEqual([360, 420, 480]); // (2–4 PM is an earlier test's booking)
   // A tampered request can't change the discount: the server decides it.
   const api = await request.post("/api/bookings", {
     headers: { Origin: new URL(page.url()).origin },
-    data: { courtId: after.courts[0].courtId, date: D5, startMinute: 14 * 60, duration: 120, discount: 90_000, total: 100, name: "Discount Hacker", email: "dh@example.com", phone: "9876543210" },
+    data: { courtId: after.courts[0].courtId, date: D5, startMinute: 18 * 60, duration: 120, discount: 90_000, total: 100, name: "Discount Hacker", email: "dh@example.com", phone: "9876543210" },
   });
   expect(api.status()).toBe(201);
-  expect(await api.json()).toMatchObject({ subtotal: 90_000, discount: 8_000, amount: 82_000, offer: { name: "Summer Special", discountType: "PERCENT", discountBps: 2000, amountOff: null } });
+  expect(await api.json()).toMatchObject({ subtotal: 100_000, discount: 10_000, amount: 90_000, offer: { name: "Summer Special", discountType: "PERCENT", discountBps: 2000, amountOff: null } });
 
   // The admin sees the breakdown, and the offer is in use (archive only, no delete).
   await page.goto("/admin/offers");

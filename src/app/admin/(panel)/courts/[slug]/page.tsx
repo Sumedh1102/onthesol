@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { COURT_STATUS_LABEL } from "@/lib/court-status";
 import { buttonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
-import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
+import { formatDate, formatTimeRange } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { addDays, isValidISODate } from "@/lib/time";
 import { getCourtAdmin, getScheduleForDate } from "@/server/queries/admin";
@@ -92,33 +92,13 @@ export default async function AdminCourtPage({ params, searchParams }: PageProps
             )}
           </Panel>
 
-          <Panel title={canEdit ? "Court settings & rate card" : "Rate card"}>
+          <Panel title="Court settings">
             {canEdit ? (
               <div className="p-5">
                 <CourtSettingsForm court={court} upcoming={upcoming} sportName={sport.name} />
               </div>
             ) : (
-              <div className="space-y-3 p-5 text-sm">
-                <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line">
-                  {(
-                    [
-                      ["1 slot (1 hour)", court.price1h],
-                      ["2 slots (2 hours)", court.price2h],
-                      ...court.longerPrices.map((p, i) => [`${i + 3} slots (${i + 3} hours)`, p] as const),
-                      ["Monthly · 1 month", court.monthlyPrice1m],
-                      ["Monthly · 3 months", court.monthlyPrice3m],
-                      ["Monthly · 6 months", court.monthlyPrice6m],
-                      ["Monthly · 12 months", court.monthlyPrice12m],
-                    ] as (readonly [string, number | null])[]
-                  ).map(([label, value]) => (
-                    <div key={label} className="bg-white px-4 py-3">
-                      <dt className="text-xs text-subtle">{label}</dt>
-                      <dd className="tabular mt-0.5 font-semibold">{value === null ? "—" : formatMoney(value)}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="text-muted">Only an administrator can change court prices, status or details.</p>
-              </div>
+              <p className="p-5 text-sm text-muted">Only an administrator can change court prices, status or details.</p>
             )}
           </Panel>
         </div>

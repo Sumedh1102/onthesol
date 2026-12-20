@@ -5,6 +5,7 @@
  */
 import { isPlaceholder, site } from "@/content/site";
 import type { Receipt } from "@/lib/receipt";
+import { formatDate, formatMoney } from "@/lib/format";
 
 export type RenderedEmail = { subject: string; html: string; text: string };
 
@@ -160,4 +161,107 @@ export function ownerNotificationEmail(r: Receipt, opts: { adminUrl: string }): 
     `${site.name}.`,
   ].join("\n");
   return { subject, text, html: layout({ preheader: `${r.customer.name} · ${r.courtName} · ${r.bookingCode}`, title: "NEW COURT BOOKING CONFIRMED", intro, body, footer }) };
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Cancellation by the academy, with a cash refund                           */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+/** What the customer is told when the academy cancels a paid booking. Amounts in paise. */
+export type CancellationNotice = {
+  bookingCode: string;
+  customerName: string;
+  sportName: string;
+  courtName: string;
+  /** "Tue, 5 Jan 2027" or the rental period. */
+  dateLabel: string;
+  /** "7:00 AM – 9:00 AM". */
+  timeLabel: string;
+  amountPaid: number;
+  reason: string;
+  refund: { amount: number; status: "PENDING" | "COMPLETED"; refundedOn: string | null };
+};
+
+function refundRows(n: CancellationNotice): [string, string][] {
+  return [
+    ["Refund amount", formatMoney(n.refund.amount)],
+    ["Refund method", "Cash, at the academy"],
+    ["Refund status", n.refund.status === "COMPLETED" ? `Refunded in cash${n.refund.refundedOn ? ` on ${formatDate(n.refund.refundedOn, "long")}` : ""}` : "Pending: the academy will hand over your refund in cash"],
+  ];
+}
+
+function cancelledRows(n: CancellationNotice): [string, string][] {
+  return [
+    ["Booking reference ID", n.bookingCode],
+    ["Sport", n.sportName],
+    ["Court", n.courtName],
+    ["Date", n.dateLabel],
+    ["Time", n.timeLabel],
+    ["Amount paid", formatMoney(n.amountPaid)],
+    ["Reason", n.reason],
+  ];
+}
+
+const contactLine = () => `If you have any questions, call us on ${site.contact.phones.join(" / ")} or reply to this email.`;
+
+/** Sent when an administrator cancels a paid booking. Never mentions an online (Razorpay) refund. */
+export function bookingCancelledEmail(n: CancellationNotice, opts: { bookingUrl: string }): RenderedEmail {
+  const subject = oneLine(`Booking Cancelled – ${BRAND} | ${n.bookingCode}`);
+  const pending = n.refund.status === "PENDING";
+  const refundSentence = pending
+    ? `Your refund of ${formatMoney(n.refund.amount)} will be given to you in cash by the academy.`
+    : `Your refund of ${formatMoney(n.refund.amount)} has been given to you in cash.`;
+  const intro =
+    p(`Hello ${escapeHtml(n.customerName)},`) +
+    p(`Your booking at ${escapeHtml(site.name)} has been cancelled, and the court slot below is no longer reserved for you.`) +
+    p(escapeHtml(refundSentence));
+  const body =
+    table("Cancelled booking", cancelledRows(n)) +
+    table("Your refund", refundRows(n)) +
+    `<p style="margin:24px 0 0"><a href="${escapeHtml(opts.bookingUrl)}" style="display:inline-block;background:${C.sun};color:#ffffff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:8px">View your booking</a></p>`;
+  const footer = `<div style="margin-top:28px">` + p(escapeHtml(contactLine())) + p(`Regards,<br><strong>${escapeHtml(site.name)}</strong>`) + `</div>`;
+  const text = [
+    `Hello ${n.customerName},`,
+    "",
+    `Your booking at ${site.name} has been cancelled, and the court slot below is no longer reserved for you.`,
+    refundSentence,
+    "",
+    textRows("Cancelled booking", cancelledRows(n)),
+    "",
+    textRows("Your refund", refundRows(n)),
+    "",
+    `View your booking: ${opts.bookingUrl}`,
+    "",
+    contactLine(),
+    "",
+    "Regards,",
+    site.name,
+  ].join("\n");
+  return { subject, text, html: layout({ preheader: `Booking ${n.bookingCode} cancelled – ${pending ? "cash refund pending" : "refunded in cash"}.`, title: "Booking cancelled", intro, body, footer }) };
+}
+
+/** Sent when the administrator records that the cash refund has been handed over. */
+export function cashRefundCompletedEmail(n: CancellationNotice, opts: { bookingUrl: string }): RenderedEmail {
+  const subject = oneLine(`Refund Completed – ${BRAND} | ${n.bookingCode}`);
+  const sentence = `Your cash refund of ${formatMoney(n.refund.amount)} for the cancelled booking ${n.bookingCode} has been completed${n.refund.refundedOn ? ` on ${formatDate(n.refund.refundedOn, "long")}` : ""}.`;
+  const intro = p(`Hello ${escapeHtml(n.customerName)},`) + p(escapeHtml(sentence));
+  const body = table("Your refund", refundRows(n)) + table("Cancelled booking", cancelledRows(n).filter(([k]) => k !== "Reason"));
+  const footer = `<div style="margin-top:28px">` + p(escapeHtml(contactLine())) + p(`Regards,<br><strong>${escapeHtml(site.name)}</strong>`) + `</div>`;
+  const text = [
+    `Hello ${n.customerName},`,
+    "",
+    sentence,
+    "",
+    textRows("Your refund", refundRows(n)),
+    "",
+    textRows("Cancelled booking", cancelledRows(n).filter(([k]) => k !== "Reason")),
+    "",
+    `View your booking: ${opts.bookingUrl}`,
+    "",
+    contactLine(),
+    "",
+    "Regards,",
+    site.name,
+  ].join("\n");
+  return { subject, text, html: layout({ preheader: `Cash refund for ${n.bookingCode} completed.`, title: "Refund completed", intro, body, footer }) };
 }

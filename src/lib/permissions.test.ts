@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { can, isAdminOnlyPath, isStaffRole, navFor, type Permission } from "./permissions";
 
-const ADMIN_ONLY: Permission[] = ["bookings.refund", "courts.view", "courts.block", "courts.edit", "hours.edit", "staff.manage", "activity.view", "offers.manage", "media.manage"];
+const ADMIN_ONLY: Permission[] = ["bookings.refund", "bookings.cancel_paid", "bookings.cash_refund", "courts.view", "courts.block", "courts.edit", "hours.edit", "staff.manage", "activity.view", "offers.manage", "media.manage"];
 const SHARED: Permission[] = ["dashboard.view", "bookings.view", "bookings.cancel", "payments.view", "account.password"];
 
 describe("roles and permissions", () => {

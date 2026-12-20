@@ -2,13 +2,11 @@
  * Pure booking engine: slot states and prices for one date. Shared by the server
  * (authoritative checks and the amount charged) and the client (instant feedback).
  *
- * Prices come from the court's rate card as cumulative package prices by number of slots:
- * `price1h` (1 slot), `price2h` (2 slots, a package price — not twice the hourly price) and
- * `longerPrices` (3, 4, … slots), all configurable in /admin/courts. A booking of N slots costs
- * the configured price for N slots; when none is configured for N, each hour beyond the
- * configured packages adds half the court's own 2-slot price (₹500 / ₹900 → 3 h ₹1,350,
- * 4 h ₹1,800, 5 h ₹2,250), or the cheapest combination of packages if that is lower. Prices are the same at every
- * time of day; there is no peak surcharge. Offer discounts are applied on top (src/lib/offers.ts).
+ * Hourly pricing is uniform: every hour costs the court's hourly rate (`price1h`, set per court
+ * in /admin/courts), so N consecutive slots cost N × the hourly rate (₹500/hour → 3 hours
+ * ₹1,500). Prices are the same at every time of day; there is no peak surcharge. Offer discounts
+ * are applied on top (src/lib/offers.ts). The legacy package columns (`price_2h`,
+ * `longer_prices`) are kept in the database for history but no longer used.
  */
 import type { CourtStatusValue } from "@/lib/court-status";
 import { rangesOverlap } from "@/lib/time";
@@ -27,11 +25,8 @@ export type SlotState =
   /** Already started. */
   | "PAST";
 
-/**
- * A court's hourly rate card (minor units): cumulative prices for 1 and 2 slots, and optionally
- * for 3, 4, … slots (`longerPrices[0]` = 3 slots).
- */
-export type CourtRates = { price1h: number; price2h: number; longerPrices?: readonly number[] | null };
+/** A court's hourly rate (minor units): the price of each one-hour slot. */
+export type CourtRates = { price1h: number };
 
 export type CourtForAvailability = CourtRates & {
   id: string;
@@ -82,52 +77,19 @@ export type AvailabilityInput = {
   nowMinute: number | null;
 };
 
-/** The configured package prices: index 0 = 1 slot, 1 = 2 slots, 2 = 3 slots, … */
-export function rateTiers(court: CourtRates): number[] {
-  return [court.price1h, court.price2h, ...(court.longerPrices ?? [])];
-}
-
-/** True when the rate card has its own price for exactly this many slots. */
-export function hasConfiguredPrice(court: CourtRates, slots: number): boolean {
-  return Number.isInteger(slots) && slots >= 1 && slots <= rateTiers(court).length;
-}
-
-/** What each hour after the second adds when no package is configured: half the 2-slot price. */
-export function extraHourPrice(court: CourtRates): number {
-  return Math.round(court.price2h / 2);
-}
-
 /**
- * Price (minor units) of `slots` consecutive one-hour slots on a court: the rate card's own
- * cumulative price for that many slots when it has one (1 slot ₹500, 2 slots ₹900 — never added
- * together), otherwise the price for one slot fewer plus `extraHourPrice` (half the court's own
- * 2-slot price), or the cheapest combination of configured packages when that is lower. This is the only price calculation; the server charges exactly this
- * (minus an offer discount) and the UI shows the same number.
+ * Price (minor units) of `slots` consecutive one-hour slots on a court: the hourly rate × the
+ * number of slots. This is the only price calculation; the server charges exactly this (minus
+ * an offer discount) and the UI shows the same number.
  */
 export function priceForSlots(court: CourtRates, slots: number): number {
   if (!Number.isInteger(slots) || slots < 1 || slots > MAX_SLOTS) throw new RangeError(`Invalid number of slots: ${slots}`);
-  const tiers = rateTiers(court);
-  const best: number[] = [0];
-  for (let n = 1; n <= slots; n++) {
-    if (n <= tiers.length) {
-      best[n] = tiers[n - 1]!;
-      continue;
-    }
-    let min = best[n - 1]! + extraHourPrice(court);
-    for (let k = 1; k <= tiers.length && k < n; k++) min = Math.min(min, tiers[k - 1]! + best[n - k]!);
-    best[n] = min;
-  }
-  return best[slots]!;
+  return court.price1h * slots;
 }
 
 /** Price of a booking of `duration` minutes (a whole number of one-hour slots). */
 export function priceForDuration(court: CourtRates, duration: Duration): number {
   return priceForSlots(court, slotsOf(duration));
-}
-
-/** How much a two-hour booking saves compared with two separate one-hour bookings (0 if none). */
-export function twoHourSaving(court: CourtRates): number {
-  return Math.max(0, court.price1h * 2 - court.price2h);
 }
 
 /** The state of one slot on one court, in priority order. */

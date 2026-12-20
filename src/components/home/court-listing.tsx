@@ -75,7 +75,7 @@ export function CourtCard({ court, today }: { court: PublicCourt; today: string 
               </div>
               <div>
                 <dt className="text-xs text-subtle">2 hours</dt>
-                <dd className="tabular text-lg font-bold">{formatMoney(court.price2h)}</dd>
+                <dd className="tabular text-lg font-bold">{formatMoney(court.price1h * 2)}</dd>
               </div>
             </dl>
             {court.status === "ACTIVE" ? (

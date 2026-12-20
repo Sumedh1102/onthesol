@@ -16,6 +16,10 @@ import { offerSnapshotLabel, type DiscountType } from "@/lib/offers";
 export const NOTIFICATION_KIND = {
   customerReceipt: "CUSTOMER_RECEIPT",
   ownerNotification: "OWNER_BOOKING_NOTIFICATION",
+  /** Customer notice that an administrator cancelled their paid booking (with the cash refund status). */
+  bookingCancelled: "BOOKING_CANCELLED",
+  /** Customer notice that their cash refund has been handed over. */
+  cashRefundCompleted: "CASH_REFUND_COMPLETED",
 } as const;
 export type NotificationKind = (typeof NOTIFICATION_KIND)[keyof typeof NOTIFICATION_KIND];
 

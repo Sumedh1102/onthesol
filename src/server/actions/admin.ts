@@ -17,7 +17,7 @@ import { refreshPublicPages } from "@/server/cache";
 import { DomainError } from "@/server/errors";
 import { rateLimit } from "@/server/security";
 import { retryDelivery } from "@/server/notifications/booking";
-import { cancelBooking, createBlock, deleteBlock, refundCancelledBooking, updateBookingHours, updateCourt } from "@/server/services/admin";
+import { cancelBooking, cancelPaidBooking, completeCashRefund, createBlock, deleteBlock, recordCashRefund, refundCancelledBooking, updateBookingHours, updateCourt } from "@/server/services/admin";
 import { describeHours } from "@/lib/booking/rules";
 import { COURT_STATUSES } from "@/lib/court-status";
 import { emailSchema, isoDate, uuid } from "@/lib/validation";
@@ -98,20 +98,115 @@ export async function changePassword(_prev: ActionResult | null, formData: FormD
 const cancelSchema = z.object({
   bookingId: uuid,
   reason: z.string().trim().min(3, "Give a short reason (it's shown to the customer)").max(200),
-  refund: z.enum(["yes", "no"]),
 });
 
+/** Cancels an unpaid booking (staff). Paid bookings are refused by the service: see cancelPaidBookingAction. */
 export async function cancelBookingAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   let target: string;
   try {
-    // Cancelling is a staff task; cancelling *with a refund* needs the refund permission (administrators only).
-    const staff = await assertStaff();
+    const staff = await assertPermission("bookings.cancel");
     const input = cancelSchema.parse(formObject(formData));
-    if (input.refund === "yes") await assertPermission("bookings.refund", "Only an administrator can refund a payment. Cancel without a refund, or ask an administrator.");
-    const code = await cancelBooking(input.bookingId, { reason: input.reason, refund: input.refund === "yes", actorId: staff.id });
+    const code = await cancelBooking(input.bookingId, { reason: input.reason, actorId: staff.id });
     revalidatePath("/admin", "layout");
     refreshPublicPages();
-    target = `/admin/bookings/${code}?notice=${input.refund === "yes" ? "cancelled-refunded" : "cancelled"}`;
+    target = `/admin/bookings/${code}?notice=cancelled`;
+  } catch (err) {
+    return toActionError(err);
+  }
+  redirect(target);
+}
+
+/** "1,250" / "₹1250.50" → paise; rupees with up to two decimals. */
+const rupeeAmount = z.string().transform((v, ctx) => {
+  const cleaned = v.replace(/[,\s₹]/g, "");
+  if (!/^\d{1,7}(\.\d{1,2})?$/.test(cleaned) || Number(cleaned) < 1) {
+    ctx.addIssue({ code: "custom", message: "Enter the amount in rupees (at least ₹1)" });
+    return z.NEVER;
+  }
+  return Math.round(Number(cleaned) * 100);
+});
+
+const optionalNotes = z
+  .string()
+  .trim()
+  .max(500, "Keep notes under 500 characters")
+  .optional()
+  .transform((v) => v || null);
+
+const cashRefundSchema = z
+  .object({
+    bookingId: uuid,
+    reason: z.string().trim().min(3, "Give a short reason (it's shown to the customer)").max(200),
+    refundAmount: rupeeAmount,
+    refundStatus: z.enum(["PENDING", "COMPLETED"], { message: "Choose whether the cash has been handed over" }),
+    refundedOn: z.string().trim().optional().transform((v) => v || null),
+    notes: optionalNotes,
+  })
+  .refine((v) => v.refundStatus === "PENDING" || (v.refundedOn !== null && isoDate.safeParse(v.refundedOn).success), {
+    path: ["refundedOn"],
+    message: "Enter the date the cash was handed over",
+  });
+
+const cashInput = (v: z.infer<typeof cashRefundSchema>, actorId: string) => ({
+  reason: v.reason,
+  amount: v.refundAmount,
+  status: v.refundStatus,
+  refundedOn: v.refundStatus === "COMPLETED" ? v.refundedOn : null,
+  notes: v.notes,
+  actorId,
+});
+
+/**
+ * Cancels a paid, confirmed booking and records the cash refund (ADMIN only, checked here and
+ * not just by hiding the button). Never calls Razorpay.
+ */
+export async function cancelPaidBookingAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  let target: string;
+  try {
+    const admin = await assertPermission("bookings.cancel_paid", "Only an administrator can cancel a paid booking.");
+    await assertPermission("bookings.cash_refund", "Only an administrator can record a cash refund.");
+    const input = cashRefundSchema.parse(formObject(formData));
+    const { code } = await cancelPaidBooking(input.bookingId, cashInput(input, admin.id));
+    revalidatePath("/admin", "layout");
+    refreshPublicPages();
+    target = `/admin/bookings/${code}?notice=${input.refundStatus === "COMPLETED" ? "cancelled-cash-refunded" : "cancelled-cash-pending"}`;
+  } catch (err) {
+    return toActionError(err);
+  }
+  redirect(target);
+}
+
+/** Records a cash refund for a paid booking that was cancelled earlier without one (ADMIN only). */
+export async function recordCashRefundAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  let target: string;
+  try {
+    const admin = await assertPermission("bookings.cash_refund", "Only an administrator can record a cash refund.");
+    const input = cashRefundSchema.parse(formObject(formData));
+    const { code } = await recordCashRefund(input.bookingId, cashInput(input, admin.id));
+    revalidatePath("/admin", "layout");
+    target = `/admin/bookings/${code}?notice=${input.refundStatus === "COMPLETED" ? "cash-refunded" : "cash-pending"}`;
+  } catch (err) {
+    return toActionError(err);
+  }
+  redirect(target);
+}
+
+const completeCashSchema = z.object({
+  bookingId: uuid,
+  refundedOn: isoDate,
+  notes: optionalNotes,
+  handedOver: z.literal("yes", { message: "Confirm that the cash has been handed to the customer" }),
+});
+
+/** Marks a pending cash refund as handed over (ADMIN only). */
+export async function completeCashRefundAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  let target: string;
+  try {
+    const admin = await assertPermission("bookings.cash_refund", "Only an administrator can record a cash refund.");
+    const input = completeCashSchema.parse(formObject(formData));
+    const { code } = await completeCashRefund(input.bookingId, { refundedOn: input.refundedOn, notes: input.notes, actorId: admin.id });
+    revalidatePath("/admin", "layout");
+    target = `/admin/bookings/${code}?notice=cash-refunded`;
   } catch (err) {
     return toActionError(err);
   }
@@ -230,49 +325,16 @@ const courtSchema = z.object({
   surface: optionalLine(80),
   status: z.enum(COURT_STATUSES),
   price1h: hourlyPrice,
-  price2h: hourlyPrice,
   monthlyPrice1m: monthlyPrice,
   monthlyPrice3m: monthlyPrice,
   monthlyPrice6m: monthlyPrice,
   monthlyPrice12m: monthlyPrice,
 });
 
-/**
- * Longer-booking package prices from the form fields price3h, price4h, … (whole rupees, in
- * order, none missing). Each must be at least the price of one slot fewer: a longer booking
- * never costs less than a shorter one.
- */
-function parseLongerPrices(form: Record<string, string>, price2h: number): number[] {
-  const slots = Object.keys(form)
-    .map((k) => /^price(\d+)h$/.exec(k))
-    .filter((m): m is RegExpExecArray => !!m && Number(m[1]) >= 3)
-    .map((m) => Number(m[1]))
-    .sort((a, b) => a - b);
-  const out: number[] = [];
-  let previous = price2h;
-  for (const [i, n] of slots.entries()) {
-    const path = [`price${n}h`];
-    if (n !== i + 3) throw new z.ZodError([{ code: "custom", message: "Prices for longer bookings must be consecutive (3 slots, 4 slots, …).", path: ["longerPrices"], input: undefined }]);
-    const cleaned = (form[`price${n}h`] ?? "").replace(/[,\s₹]/g, "");
-    const value = Number(cleaned);
-    if (!cleaned || !Number.isInteger(value) || value < 1 || value > 1_000_000) {
-      throw new z.ZodError([{ code: "custom", message: "Enter whole rupees (at least ₹1), or remove this price", path, input: undefined }]);
-    }
-    if (value * 100 < previous) {
-      throw new z.ZodError([{ code: "custom", message: `Can't be less than the ${n - 1}-slot price`, path, input: undefined }]);
-    }
-    previous = value * 100;
-    out.push(value * 100);
-  }
-  return out;
-}
-
 export async function updateCourtAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   try {
     const admin = await assertPermission("courts.edit", "Only an administrator can change court prices, status or details.");
-    const form = formObject(formData);
-    const { courtId, ...base } = courtSchema.parse(form);
-    const patch = { ...base, longerPrices: parseLongerPrices(form, base.price2h) };
+    const { courtId, ...patch } = courtSchema.parse(formObject(formData));
     await updateCourt(courtId, patch, admin.id);
     revalidatePath("/admin", "layout");
     refreshPublicPages();

@@ -101,7 +101,7 @@ test("offers bar: only active, current, non-archived offers; the best one is cha
     await pause.click();
     await expect(ticker.getByRole("button", { name: /play|resume/i })).toHaveAttribute("aria-pressed", "true");
 
-    // Badminton Court 1, 3 hours tomorrow: 50% off the 2nd hour onwards (−₹425) beats ₹100.
+    // Badminton Court 1, 3 hours tomorrow: 50% off the 2nd hour onwards (₹500 + ₹250 + ₹250 = ₹1,000) beats ₹100.
     await freshBookingWindow();
     const avail = await (await request.get(`/api/availability?date=${tomorrow}&duration=60&court=badminton-court-1`)).json();
     const res = await request.post("/api/bookings", {
@@ -109,7 +109,7 @@ test("offers bar: only active, current, non-archived offers; the best one is cha
       data: { courtId: avail.courts[0].courtId, date: tomorrow, startMinute: 7 * 60, duration: 180, name: "Offer Check", email: "offer@example.com", phone: "9876543210" },
     });
     expect(res.status()).toBe(201);
-    expect(await res.json()).toMatchObject({ subtotal: 135_000, discount: 42_500, amount: 92_500, offer: { name: "Launch Fifty", discountType: "PERCENT" } });
+    expect(await res.json()).toMatchObject({ subtotal: 150_000, discount: 50_000, amount: 100_000, offer: { name: "Launch Fifty", discountType: "PERCENT" } });
     // One hour: never discounted.
     const one = await request.post("/api/bookings", {
       headers: { Origin: new URL(page.url()).origin },
@@ -135,6 +135,12 @@ test("about, founder, map and directions", async ({ page, consoleErrors }) => {
     await expect(about).toContainText(text);
   }
   await expect(page.locator("#coaching")).toContainText("state certified");
+  // The founder's own photograph, loaded and optimised by next/image.
+  const photo = about.getByRole("img", { name: "Darshan Baphna, Founder, On The Sol" });
+  await photo.scrollIntoViewIfNeeded();
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+  expect(await photo.getAttribute("src")).toMatch(/\/_next\/image\?url=.*founder-darshan-baphna/);
 
   const map = page.getByTestId("location-map");
   await expect(map.locator("iframe")).toHaveAttribute("src", /^https:\/\/www\.google\.com\/maps\/embed\?pb=/);

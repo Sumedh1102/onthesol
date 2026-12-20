@@ -1,5 +1,5 @@
 /**
- * Flexible slot bookings (any number of consecutive one-hour slots, cumulative package prices)
+ * Flexible slot bookings (any number of consecutive one-hour slots, the same rate for every hour)
  * and promotional offers (admin-managed percentage discounts), end to end against PostgreSQL,
  * the booking and payment services and the fake Razorpay API.
  */
@@ -18,7 +18,8 @@ import { fakePay } from "../fake-razorpay";
 const H = 60;
 const FAKE = process.env.FAKE_RAZORPAY_URL!;
 const TODAY = todayInTz();
-const DAY = addDays(TODAY, 3);
+// Tomorrow: always inside the hourly booking window (which reaches at least 3 days ahead).
+const DAY = addDays(TODAY, 1);
 const customer = { name: "Slot Player", phone: "+919876543210", email: "slots@example.com" };
 const ACTOR = null as unknown as string; // system actor (no staff row needed)
 
@@ -73,22 +74,22 @@ afterAll(async () => {
   await (globalThis as { __smashpointPool?: { end(): Promise<void> } }).__smashpointPool?.end();
 });
 
-describe("flexible slot bookings — cumulative prices computed by the server", () => {
-  it("1 slot ₹500, 2 slots ₹900, 3 slots ₹1,350 on Badminton Court 1 (₹450/hour from 2 hours)", async () => {
+describe("flexible slot bookings — uniform hourly prices computed by the server", () => {
+  it("1 slot ₹500, 2 slots ₹1,000, 3 slots ₹1,500 on Badminton Court 1 (₹500 every hour)", async () => {
     const one = await hold("badminton-court-1", 7 * H, 1);
     const two = await hold("badminton-court-1", 9 * H, 2);
     const three = await hold("badminton-court-1", 12 * H, 3);
-    expect([one.total, two.total, three.total]).toEqual([50_000, 90_000, 135_000]);
+    expect([one.total, two.total, three.total]).toEqual([50_000, 100_000, 150_000]);
     expect([one.endMinute, two.endMinute, three.endMinute]).toEqual([8 * H, 11 * H, 15 * H]);
     const rows = await db.select({ code: bookings.code, slotCount: bookings.slotCount, subtotal: bookings.subtotal, discount: bookings.discount, total: bookings.total }).from(bookings);
-    expect(rows.find((r) => r.code === three.code)).toMatchObject({ slotCount: 3, subtotal: 135_000, discount: 0, total: 135_000 });
+    expect(rows.find((r) => r.code === three.code)).toMatchObject({ slotCount: 3, subtotal: 150_000, discount: 0, total: 150_000 });
   });
 
-  it("longer bookings: each hour after the second adds half the court's own 2-hour price", async () => {
-    expect((await hold("badminton-court-1", 6 * H, 4)).total).toBe(180_000); // 4 × ₹450
-    expect((await hold("badminton-court-1", 12 * H, 5)).total).toBe(225_000); // 5 × ₹450
-    expect((await hold("badminton-court-2", 6 * H, 3)).total).toBe(105_000); // ₹700 + ₹350
-    expect((await hold("basketball-court-1", 6 * H, 18)).total).toBe(18 * 65_000); // the whole day at ₹650/hour
+  it("longer bookings: every hour costs the court's own hourly rate", async () => {
+    expect((await hold("badminton-court-1", 6 * H, 4)).total).toBe(200_000); // 4 × ₹500
+    expect((await hold("badminton-court-1", 12 * H, 5)).total).toBe(250_000); // 5 × ₹500
+    expect((await hold("badminton-court-2", 6 * H, 3)).total).toBe(120_000); // 3 × ₹400
+    expect((await hold("basketball-court-1", 6 * H, 18)).total).toBe(18 * 70_000); // the whole day at ₹700/hour
   });
 
   it("reserves every hour of a multi-slot booking and offers only start times with enough free hours", async () => {
@@ -167,7 +168,7 @@ describe("offers — admin validation", () => {
     await updateOffer(later.id, { ...offerInput({ name: "Weekend Offer", discountBps: 2500 }), validFrom: TODAY, validUntil: TODAY }, ACTOR);
     await setOfferActive(live.id, false, ACTOR);
     await setOfferActive(off.id, true, ACTOR);
-    expect(await status()).toMatchObject({ Live: "INACTIVE", "Weekend Offer": "ACTIVE", Off: "SCHEDULED" }); // Off starts in 3 days
+    expect(await status()).toMatchObject({ Live: "INACTIVE", "Weekend Offer": "ACTIVE", Off: "SCHEDULED" }); // Off starts tomorrow
     const [edited] = await db.select().from(offers).where(eq(offers.id, later.id));
     expect(edited!.discountBps).toBe(2500);
     await expectRejected(updateOffer(gone.id, offerInput(), ACTOR)); // restore first
@@ -179,21 +180,21 @@ describe("offers — admin validation", () => {
 });
 
 describe("offers — applied by the server to the booking date", () => {
-  it("3 slots ₹1,350 with Summer Special 20% (on the ₹850 after the first hour): −₹170, ₹1,180 charged and stored", async () => {
+  it("3 slots ₹1,500 with Summer Special 20% (on the ₹1,000 after the first hour): −₹200, ₹1,300 charged and stored", async () => {
     const offer = await createOffer(offerInput(), ACTOR);
     const b = await hold("badminton-court-1", 9 * H, 3);
-    expect(b).toMatchObject({ subtotal: 135_000, discount: 17_000, total: 118_000, offerId: offer.id, offerName: "Summer Special", offerDiscountType: "PERCENT", offerDiscountBps: 2000, offerAmountOff: null, slotCount: 3 });
+    expect(b).toMatchObject({ subtotal: 150_000, discount: 20_000, total: 130_000, offerId: offer.id, offerName: "Summer Special", offerDiscountType: "PERCENT", offerDiscountBps: 2000, offerAmountOff: null, slotCount: 3 });
     // The availability the booking page reads names the same offer.
     const a = await getAvailability({ date: DAY, duration: 3 * H, courtSlug: "badminton-court-1" });
     expect(a.courts[0]!.offers).toEqual([{ id: offer.id, name: "Summer Special", discountType: "PERCENT", discountBps: 2000, amountOff: null }]);
   });
 
   it("doesn't apply before its first day or after its last day (booking date, not today)", async () => {
-    await createOffer(offerInput({ validFrom: addDays(DAY, 1), validUntil: addDays(DAY, 2) }), ACTOR);
+    // Valid for one day only (its first and last day): the dates around it get nothing.
+    await createOffer(offerInput({ validFrom: addDays(DAY, 1), validUntil: addDays(DAY, 1) }), ACTOR);
     expect((await hold("badminton-court-2", 9 * H, 2, DAY)).discount).toBe(0); // before
-    expect((await hold("badminton-court-2", 9 * H, 2, addDays(DAY, 1))).discount).toBe(6_000); // first day: 20% of the ₹300 second hour
-    expect((await hold("badminton-court-2", 9 * H, 2, addDays(DAY, 2))).discount).toBe(6_000); // last day
-    expect((await hold("badminton-court-2", 9 * H, 2, addDays(DAY, 3))).discount).toBe(0); // expired
+    expect((await hold("badminton-court-2", 9 * H, 2, addDays(DAY, 1))).discount).toBe(8_000); // its day: 20% of the ₹400 second hour
+    expect((await hold("badminton-court-2", 9 * H, 2, addDays(DAY, 2))).discount).toBe(0); // expired
   });
 
   it("an offer created today for a future booking date applies to that date only", async () => {
@@ -206,18 +207,18 @@ describe("offers — applied by the server to the booking date", () => {
     const a = await createOffer(offerInput({ isActive: false }), ACTOR);
     expect((await hold("pickleball-court-1", 6 * H, 2)).discount).toBe(0);
     await setOfferActive(a.id, true, ACTOR);
-    expect((await hold("pickleball-court-1", 8 * H, 2)).discount).toBe(6_000); // 20% of the ₹300 second hour
+    expect((await hold("pickleball-court-1", 8 * H, 2)).discount).toBe(8_000); // 20% of the ₹400 second hour
     await setOfferArchived(a.id, true, ACTOR);
     expect((await hold("pickleball-court-1", 10 * H, 2)).discount).toBe(0);
   });
 
   it("applies different percentages exactly", async () => {
     const o = await createOffer(offerInput({ discountBps: 500 }), ACTOR);
-    expect((await hold("basketball-court-1", 6 * H, 2)).discount).toBe(3_000); // 5% of the ₹600 second hour (₹1,300 − ₹700)
+    expect((await hold("basketball-court-1", 6 * H, 2)).discount).toBe(3_500); // 5% of the ₹700 second hour
     await updateOffer(o.id, offerInput({ discountBps: 1250 }), ACTOR);
-    expect((await hold("basketball-court-1", 9 * H, 2)).discount).toBe(7_500); // 12.5% of ₹600
+    expect((await hold("basketball-court-1", 9 * H, 2)).discount).toBe(8_750); // 12.5% of ₹700
     await updateOffer(o.id, offerInput({ discountBps: 9000 }), ACTOR);
-    expect((await hold("basketball-court-1", 11 * H, 2)).total).toBe(76_000); // 90% off the second hour only: ₹700 + ₹60
+    expect((await hold("basketball-court-1", 11 * H, 2)).total).toBe(77_000); // 90% off the second hour only: ₹700 + ₹70
   });
 
   it("sport-specific and court-specific offers only reach their sport / court", async () => {
@@ -228,7 +229,7 @@ describe("offers — applied by the server to the booking date", () => {
     expect((await hold("badminton-court-2", 9 * H, 2)).offerName).toBe("Badminton Week");
     expect((await hold("pickleball-court-1", 9 * H, 2)).offerName).toBeNull();
     const tt = await hold("table-tennis-table-1", 9 * H, 2);
-    expect(tt).toMatchObject({ offerName: "Table Deal", subtotal: 70_000, discount: 9_000, total: 61_000 });
+    expect(tt).toMatchObject({ offerName: "Table Deal", subtotal: 80_000, discount: 12_000, total: 68_000 });
   });
 
   it("overlapping offers never stack: the biggest saving wins", async () => {
@@ -237,7 +238,7 @@ describe("offers — applied by the server to the booking date", () => {
     await createOffer(offerInput({ name: "Badminton 25", scope: "SPORT", sportId: badminton.sportId, discountBps: 2500 }), ACTOR);
     await createOffer(offerInput({ name: "Court 1 15", scope: "COURT", courtId: badminton.id, discountBps: 1500 }), ACTOR);
     const b = await hold("badminton-court-1", 9 * H, 3);
-    expect(b).toMatchObject({ offerName: "Badminton 25", subtotal: 135_000, discount: 21_250, total: 113_750 });
+    expect(b).toMatchObject({ offerName: "Badminton 25", subtotal: 150_000, discount: 25_000, total: 125_000 });
     expect((await hold("pickleball-court-1", 9 * H, 2)).offerName).toBe("Everything 10");
   });
 
@@ -246,17 +247,17 @@ describe("offers — applied by the server to the booking date", () => {
     const b = await hold("badminton-court-1", 9 * H, 2);
     await updateOffer(o.id, offerInput({ discountBps: 5000, name: "Changed" }), ACTOR);
     const [kept] = await db.select().from(bookings).where(eq(bookings.id, b.id));
-    expect(kept).toMatchObject({ subtotal: 90_000, discount: 8_000, total: 82_000, offerName: "Summer Special", offerDiscountType: "PERCENT", offerDiscountBps: 2000 });
+    expect(kept).toMatchObject({ subtotal: 100_000, discount: 10_000, total: 90_000, offerName: "Summer Special", offerDiscountType: "PERCENT", offerDiscountBps: 2000 });
     await expectRejected(deleteOffer(o.id, ACTOR), "CONFLICT"); // used: archive instead
     await setOfferArchived(o.id, true, ACTOR);
     const [still] = await db.select().from(bookings).where(eq(bookings.id, b.id));
-    expect(still!.total).toBe(82_000);
+    expect(still!.total).toBe(90_000);
   });
 
   it("monthly plans are not discounted (package prices)", async () => {
     await createOffer(offerInput({ validFrom: TODAY, validUntil: addDays(TODAY, 400) }), ACTOR);
     // Hourly on the same court is discounted; the monthly path never consults offers.
-    expect((await hold("badminton-court-1", 9 * H, 2)).discount).toBe(8_000);
+    expect((await hold("badminton-court-1", 9 * H, 2)).discount).toBe(10_000);
   });
 
   it("a single 1-hour slot gets no offer; 2 or more slots booked together do", async () => {
@@ -264,14 +265,14 @@ describe("offers — applied by the server to the booking date", () => {
     const one = await hold("badminton-court-2", 6 * H, 1);
     expect(one).toMatchObject({ subtotal: 40_000, discount: 0, total: 40_000, offerId: null, offerName: null, slotCount: 1 });
     const two = await hold("badminton-court-2", 8 * H, 2);
-    expect(two).toMatchObject({ subtotal: 70_000, discount: 6_000, total: 64_000, offerId: offer.id, slotCount: 2 });
+    expect(two).toMatchObject({ subtotal: 80_000, discount: 8_000, total: 72_000, offerId: offer.id, slotCount: 2 });
     // The booking page still learns of the offer, to tell 1-hour customers how to get it.
     const a = await getAvailability({ date: DAY, duration: H, courtSlug: "badminton-court-2" });
     expect(a.courts[0]!.offers[0]?.id).toBe(offer.id);
   });
 });
 
-describe("offers — fixed amounts and the first hour (Badminton Court 1: ₹500 + ₹400 + ₹450 + …)", () => {
+describe("offers — fixed amounts and the first hour (Badminton Court 1: ₹500 every hour)", () => {
   const fixedOffer = (rupees: number, o: Partial<OfferInput> = {}) => offerInput({ name: `₹${rupees} off`, discountType: "FIXED", discountBps: null, amountOff: rupees * 100, ...o });
 
   it("validates fixed amounts (₹1–₹50,000) and stores only the value of the chosen type", async () => {
@@ -286,36 +287,36 @@ describe("offers — fixed amounts and the first hour (Badminton Court 1: ₹500
     expect(p).toMatchObject({ discountType: "PERCENT", discountBps: 5000, amountOff: null });
   });
 
-  it("50% off: 1 h ₹500 (no offer), 2 h ₹700, 3 h ₹925, 4 h ₹1,150", async () => {
+  it("50% off: 1 h ₹500 (no offer), 2 h ₹750, 3 h ₹500 + ₹250 + ₹250 = ₹1,000, 4 h ₹1,250", async () => {
     await createOffer(offerInput({ discountBps: 5000 }), ACTOR);
     expect((await hold("badminton-court-1", 6 * H, 1)).total).toBe(50_000);
-    expect((await hold("badminton-court-1", 8 * H, 2)).total).toBe(70_000);
-    expect((await hold("badminton-court-1", 11 * H, 3)).total).toBe(92_500);
-    expect(await hold("badminton-court-1", 15 * H, 4)).toMatchObject({ subtotal: 180_000, discount: 65_000, total: 115_000 });
+    expect((await hold("badminton-court-1", 8 * H, 2)).total).toBe(75_000);
+    expect(await hold("badminton-court-1", 11 * H, 3)).toMatchObject({ subtotal: 150_000, discount: 50_000, total: 100_000 });
+    expect(await hold("badminton-court-1", 15 * H, 4)).toMatchObject({ subtotal: 200_000, discount: 75_000, total: 125_000 });
   });
 
   it("₹100 / ₹200 / ₹500 off are taken once per booking, never from the first hour", async () => {
     const o = await createOffer(fixedOffer(100), ACTOR);
     expect((await hold("badminton-court-1", 6 * H, 1)).total).toBe(50_000);
-    expect((await hold("badminton-court-1", 8 * H, 2)).total).toBe(80_000);
-    expect((await hold("badminton-court-1", 11 * H, 3)).total).toBe(125_000);
-    expect(await hold("badminton-court-1", 15 * H, 4)).toMatchObject({ discount: 10_000, total: 170_000, offerDiscountType: "FIXED", offerAmountOff: 10_000, offerDiscountBps: null });
+    expect((await hold("badminton-court-1", 8 * H, 2)).total).toBe(90_000);
+    expect((await hold("badminton-court-1", 11 * H, 3)).total).toBe(140_000);
+    expect(await hold("badminton-court-1", 15 * H, 4)).toMatchObject({ discount: 10_000, total: 190_000, offerDiscountType: "FIXED", offerAmountOff: 10_000, offerDiscountBps: null });
 
     await updateOffer(o.id, fixedOffer(200), ACTOR);
-    expect((await hold("badminton-court-2", 6 * H, 2)).total).toBe(50_000); // ₹700 − ₹200
-    expect((await hold("badminton-court-2", 9 * H, 3)).total).toBe(85_000); // ₹1,050 − ₹200
+    expect((await hold("badminton-court-2", 6 * H, 2)).total).toBe(60_000); // ₹800 − ₹200
+    expect((await hold("badminton-court-2", 9 * H, 3)).total).toBe(100_000); // ₹1,200 − ₹200
 
     await updateOffer(o.id, fixedOffer(500), ACTOR);
-    // 2 hours on Court 2: only the ₹300 second hour can be discounted.
-    expect(await hold("badminton-court-2", 13 * H, 2)).toMatchObject({ subtotal: 70_000, discount: 30_000, total: 40_000 });
-    expect(await hold("badminton-court-2", 16 * H, 3)).toMatchObject({ subtotal: 105_000, discount: 50_000, total: 55_000 });
+    // 2 hours on Court 2 (₹400/hour): only the ₹400 second hour can be discounted.
+    expect(await hold("badminton-court-2", 13 * H, 2)).toMatchObject({ subtotal: 80_000, discount: 40_000, total: 40_000 });
+    expect(await hold("badminton-court-2", 16 * H, 3)).toMatchObject({ subtotal: 120_000, discount: 50_000, total: 70_000 });
   });
 
   it("with percentage and fixed offers both live, each booking gets the one saving the most", async () => {
     await createOffer(offerInput({ name: "Half Off", discountBps: 5000 }), ACTOR);
     await createOffer(fixedOffer(300, { name: "Flat 300" }), ACTOR);
-    expect(await hold("badminton-court-1", 6 * H, 2)).toMatchObject({ offerName: "Flat 300", discount: 30_000, total: 60_000 }); // ₹300 > 50% of ₹400
-    expect(await hold("badminton-court-1", 9 * H, 3)).toMatchObject({ offerName: "Half Off", discount: 42_500, total: 92_500 }); // 50% of ₹850 > ₹300
+    expect(await hold("badminton-court-1", 6 * H, 2)).toMatchObject({ offerName: "Flat 300", discount: 30_000, total: 70_000 }); // ₹300 > 50% of ₹500
+    expect(await hold("badminton-court-1", 9 * H, 3)).toMatchObject({ offerName: "Half Off", discount: 50_000, total: 100_000 }); // 50% of ₹1,000 > ₹300
     const a = await getAvailability({ date: DAY, duration: H, courtSlug: "badminton-court-1" });
     expect(a.courts[0]!.offers.map((o) => o.name).sort()).toEqual(["Flat 300", "Half Off"]);
   });
@@ -334,12 +335,12 @@ describe("offers — fixed amounts and the first hour (Badminton Court 1: ₹500
     await createOffer(fixedOffer(100), ACTOR);
     const booking = await hold("badminton-court-1", 18 * H, 3);
     const checkout = await startCheckout(booking);
-    expect(checkout.amount).toBe(125_000);
+    expect(checkout.amount).toBe(140_000);
     const paid = await fakePay(FAKE, checkout.orderId, "captured");
     const result = await verifyCheckout({ code: booking.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature });
     expect(result.status).toBe("CONFIRMED");
     const [p] = await db.select().from(payments).where(eq(payments.bookingId, booking.id));
-    expect(p).toMatchObject({ status: "PAID", amount: 125_000 });
+    expect(p).toMatchObject({ status: "PAID", amount: 140_000 });
   });
 });
 
@@ -347,19 +348,19 @@ describe("payment — Razorpay receives and verifies the discounted amount", () 
   it("creates the order for the final amount, verifies it and confirms the booking at that price", async () => {
     await createOffer(offerInput(), ACTOR);
     const booking = await hold("badminton-court-1", 18 * H, 3);
-    expect(booking.total).toBe(118_000);
+    expect(booking.total).toBe(130_000);
     const checkout = await startCheckout(booking);
-    expect(checkout.amount).toBe(118_000);
+    expect(checkout.amount).toBe(130_000);
     const state = (await (await fetch(`${FAKE}/__test/state`)).json()) as { orders: { id: string; amount: number }[] };
-    expect(state.orders.find((o) => o.id === checkout.orderId)!.amount).toBe(118_000);
+    expect(state.orders.find((o) => o.id === checkout.orderId)!.amount).toBe(130_000);
 
     const paid = await fakePay(FAKE, checkout.orderId, "captured");
     const result = await verifyCheckout({ code: booking.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature });
     expect(result.status).toBe("CONFIRMED");
     const [p] = await db.select().from(payments).where(eq(payments.bookingId, booking.id));
-    expect(p).toMatchObject({ status: "PAID", amount: 118_000 });
+    expect(p).toMatchObject({ status: "PAID", amount: 130_000 });
     const [b] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
-    expect(b).toMatchObject({ status: "CONFIRMED", subtotal: 135_000, discount: 17_000, total: 118_000, slotCount: 3, offerName: "Summer Special" });
+    expect(b).toMatchObject({ status: "CONFIRMED", subtotal: 150_000, discount: 20_000, total: 130_000, slotCount: 3, offerName: "Summer Special" });
     const s = await states("badminton-court-1");
     expect([s.get(18 * H), s.get(19 * H), s.get(20 * H), s.get(21 * H)]).toEqual(["BOOKED", "BOOKED", "BOOKED", "AVAILABLE"]);
   });
@@ -368,7 +369,7 @@ describe("payment — Razorpay receives and verifies the discounted amount", () 
     await createOffer(offerInput(), ACTOR);
     const booking = await hold("badminton-court-1", 9 * H, 2);
     const checkout = await startCheckout(booking);
-    const paid = await fakePay(FAKE, checkout.orderId, "captured", 90_000);
+    const paid = await fakePay(FAKE, checkout.orderId, "captured", 100_000);
     await expectRejected(verifyCheckout({ code: booking.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature }), "PAYMENT_FAILED");
     const [b] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
     expect(b!.status).not.toBe("CONFIRMED");

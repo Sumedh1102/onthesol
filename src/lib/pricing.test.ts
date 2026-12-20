@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CATALOGUE_REVISION, COURTS, RATE_CARD, SPORTS } from "../../scripts/lib/catalogue";
-import { courtDisplayName, hasMonthlyPlans, hourlyPricingLabel, lowestHourlyBySport, MONTHLY_TERMS, monthlySavings, multiHourRate, shortCourtName, tariffRows, type RateCardCourt } from "./pricing";
+import { courtDisplayName, hasMonthlyPlans, hourlyPricingLabel, lowestHourlyBySport, MONTHLY_TERMS, monthlySavings, rowPrice, shortCourtName, tariffRows, type RateCardCourt } from "./pricing";
 
 const rupees = (paise: number | null) => (paise === null ? null : paise / 100);
 
@@ -13,8 +13,6 @@ const catalogue: RateCardCourt[] = COURTS.map((c) => ({
   status: "ACTIVE",
   sport: { slug: c.sport, name: SPORTS.find((s) => s.slug === c.sport)!.name },
   price1h: c.price1h,
-  price2h: c.price2h,
-  longerPrices: c.longerPrices ?? [],
   monthly: {
     monthlyPrice1m: c.monthlyPrice1m ?? null,
     monthlyPrice3m: c.monthlyPrice3m ?? null,
@@ -93,7 +91,7 @@ describe("tariffRows", () => {
   it("groups both pickleball courts under one published tariff", () => {
     const pickleball = rows.find((r) => r.sportSlug === "pickleball")!;
     expect(pickleball.courts.map((c) => c.slug)).toEqual(["pickleball-court-1", "pickleball-court-2"]);
-    expect([pickleball.price1h, pickleball.price2h]).toEqual([40_000, 70_000]);
+    expect([pickleball.price1h, rowPrice(pickleball, 2)]).toEqual([40_000, 80_000]);
     expect(MONTHLY_TERMS.map((t) => rupees(pickleball.monthly[t.key]))).toEqual([5_500, 15_000, 27_500, 50_000]);
   });
 
@@ -187,24 +185,18 @@ describe("monthlySavings", () => {
   });
 });
 
-describe("multi-hour pricing labels", () => {
-  it("finds the uniform per-hour rate of Badminton Court 1 (₹450/hour from 2 hours)", () => {
-    const row = tariffRows(catalogue).find((r) => r.courts.some((c) => c.slug === "badminton-court-1"))!;
-    expect(multiHourRate(row)).toBe(45_000);
-    expect(row.longerPrices.slice(0, 6).map(rupees)).toEqual([1_350, 1_800, 2_250, 2_700, 3_150, 3_600]);
-  });
-
-  it("has no uniform rate for courts without longer packages or with uneven ones", () => {
-    expect(multiHourRate({ price1h: 40_000, price2h: 70_000, longerPrices: [] })).toBe(35_000);
-    expect(multiHourRate({ price1h: 40_000, price2h: 70_001 })).toBeNull();
-    expect(multiHourRate({ price1h: 50_000, price2h: 90_000, longerPrices: [145_000] })).toBeNull();
-    expect(multiHourRate({ price1h: 50_000, price2h: 90_000, longerPrices: [135_000, 180_000] })).toBe(45_000);
+describe("uniform hourly pricing on the rate card", () => {
+  it("shows 2 hours as twice the hourly rate on every row", () => {
+    for (const row of tariffRows(catalogue)) expect(rowPrice(row, 2)).toBe(row.price1h * 2);
+    const badminton1 = tariffRows(catalogue).find((r) => r.courts.some((c) => c.slug === "badminton-court-1"))!;
+    expect([1, 2, 3].map((n) => rupees(rowPrice(badminton1, n)))).toEqual([500, 1_000, 1_500]);
   });
 
   it("describes the applicable rate for the booking summary", () => {
     expect(hourlyPricingLabel(50_000, 1)).toBe("₹500/hour");
-    expect(hourlyPricingLabel(90_000, 2)).toBe("₹450/hour × 2 hours");
-    expect(hourlyPricingLabel(135_000, 3)).toBe("₹450/hour × 3 hours");
-    expect(hourlyPricingLabel(200_000, 3)).toBe("Package price for 3 hours");
+    expect(hourlyPricingLabel(100_000, 2)).toBe("₹500/hour × 2 hours");
+    expect(hourlyPricingLabel(150_000, 3)).toBe("₹500/hour × 3 hours");
+    // Older bookings made under the earlier package prices keep a readable label.
+    expect(hourlyPricingLabel(145_000, 3)).toBe("Package price for 3 hours");
   });
 });
