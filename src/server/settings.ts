@@ -37,7 +37,6 @@ export const getBookingSettings = cache(async (): Promise<BookingSettings> => {
   return {
     timezone: DEFAULT_BOOKING_SETTINGS.timezone,
     holdMinutes: clamp(Math.round(Number(s.holdMinutes) || DEFAULT_BOOKING_SETTINGS.holdMinutes), 5, 30),
-    advanceDays: clamp(Math.round(Number(s.advanceDays) || DEFAULT_BOOKING_SETTINGS.advanceDays), 1, 90),
     ...normalizeBookingHours(s),
   };
 });

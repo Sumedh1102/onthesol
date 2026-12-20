@@ -9,7 +9,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 type Order = { id: string; amount: number; currency: string; receipt: string; notes: Record<string, string>; status: string };
-type Payment = { id: string; order_id: string; amount: number; currency: string; status: "authorized" | "captured" | "failed" | "refunded"; error_description?: string };
+type Payment = { id: string; order_id: string; amount: number; currency: string; status: "created" | "authorized" | "captured" | "failed" | "refunded"; error_description?: string };
 type Refund = { id: string; payment_id: string; amount: number; status: "pending" | "processed" | "failed" };
 
 export type FakeRazorpay = {
@@ -133,7 +133,7 @@ export async function startFakeRazorpay(opts: { port: number; keyId: string; key
 }
 
 /** Test helper: simulate the customer completing (or failing) payment for an order. */
-export async function fakePay(baseUrl: string, orderId: string, status: "captured" | "authorized" | "failed" = "captured", amount?: number) {
+export async function fakePay(baseUrl: string, orderId: string, status: "captured" | "authorized" | "failed" | "created" = "captured", amount?: number) {
   const res = await fetch(`${baseUrl}/__test/pay`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId, status, amount }) });
   if (!res.ok) throw new Error(`fake pay failed: ${res.status}`);
   return (await res.json()) as { paymentId: string; signature: string };

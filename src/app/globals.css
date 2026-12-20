@@ -191,14 +191,6 @@
     letter-spacing: -0.02em;
     line-height: 0.92;
   }
-  /* The academy name, set heavy like the logo lockup. */
-  .wordmark {
-    font-family: var(--font-display);
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: -0.01em;
-    line-height: 0.95;
-  }
   .eyebrow {
     font-size: 0.75rem;
     line-height: 1rem;
@@ -286,5 +278,43 @@
   }
   main * {
     border-color: #c8c8c8 !important;
+  }
+}
+
+/*
+ * Offer announcement bar (components/site/offer-ticker.tsx). --ticker-h is the bar's height: 0
+ * unless the site layout renders the bar, which sets it; the fixed header, the page content and
+ * in-page anchors all shift down by it.
+ */
+:root {
+  --ticker-h: 0px;
+}
+html {
+  scroll-padding-top: var(--ticker-h);
+}
+.ticker-track {
+  animation: offer-ticker var(--ticker-duration, 40s) linear infinite;
+}
+.ticker-viewport:hover .ticker-track,
+.ticker-viewport:focus-within .ticker-track,
+.ticker-viewport.is-paused .ticker-track {
+  animation-play-state: paused;
+}
+@keyframes offer-ticker {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track {
+    animation: none;
+  }
+  .ticker-viewport {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ticker-track [aria-hidden="true"],
+  .offer-ticker .ticker-toggle {
+    display: none;
   }
 }

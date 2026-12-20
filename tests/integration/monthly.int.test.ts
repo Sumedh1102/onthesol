@@ -76,12 +76,13 @@ describe("2-hour bookings reserve two consecutive hours", () => {
   });
 
   it("lets only one of many simultaneous overlapping requests through", async () => {
+    // Every request covers 11 AM – 12 PM, so any two of them overlap and exactly one can win.
     const attempts = await Promise.allSettled([
       hourly("pickleball-court-1", DAY, 11 * H, 120),
-      hourly("pickleball-court-1", DAY, 12 * H, 60),
       hourly("pickleball-court-1", DAY, 11 * H, 60),
-      hourly("pickleball-court-1", DAY, 12 * H, 120),
       hourly("pickleball-court-1", DAY, 10 * H, 120),
+      hourly("pickleball-court-1", DAY, 10 * H, 180),
+      hourly("pickleball-court-1", DAY, 11 * H, 180),
     ]);
     expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
   });
@@ -133,6 +134,28 @@ describe("monthly rentals", () => {
     expect(a.courts[0]!.price).toBe(1_500_000);
   });
 
+  it("books 6- and 12-month long-term plans at the rate-card price, over whole calendar months", async () => {
+    const six = await monthly("badminton-court-1", 6 * H, 6); // 6 AM opening hour
+    const twelve = await monthly("badminton-court-1", 23 * H, 12); // 11 PM – 12 AM
+    expect(six).toMatchObject({ kind: "MONTHLY", total: 3_750_000, date: "2027-01-01", endDate: "2027-06-30", planMonths: 6, endMinute: 7 * H });
+    expect(twelve).toMatchObject({ kind: "MONTHLY", total: 7_200_000, date: "2027-01-01", endDate: "2027-12-31", planMonths: 12, endMinute: 24 * H });
+    expect(six.status).toBe("PENDING"); // not confirmed before payment
+    const a = await getMonthlyAvailability({ months: 12, courtSlug: "pickleball-court-1" });
+    expect(a.courts[0]!.price).toBe(5_000_000);
+    const checkout = await startCheckout(twelve);
+    expect(checkout.amount).toBe(7_200_000);
+  });
+
+  it("refuses monthly plans on a coming-soon court and plan lengths other than 1, 3, 6 or 12", async () => {
+    await expectRejected(monthly("pickleball-court-2", 9 * H, 1), "SLOT_UNAVAILABLE", /coming soon/);
+    await expectRejected(monthly("pickleball-court-2", 9 * H, 12), "SLOT_UNAVAILABLE", /coming soon/);
+    const id = await courtId("badminton-court-1");
+    for (const months of [2, 4, 9, 24]) {
+      await expectRejected(createMonthlyHold({ courtId: id, startDate: "2027-01-01", months, startMinute: 9 * H, customer }), "INVALID_INPUT");
+    }
+    expect((await getMonthlyAvailability({ months: 1 })).courts.map((c) => c.courtSlug)).not.toContain("pickleball-court-2");
+  });
+
   it("refuses a plan the court doesn't offer, and slots that aren't 1 hour on the hour", async () => {
     const id = await courtId("badminton-court-2");
     const [before] = await db.select().from(courts).where(eq(courts.id, id));
@@ -140,7 +163,8 @@ describe("monthly rentals", () => {
       await db.update(courts).set({ monthlyPrice3m: null }).where(eq(courts.id, id));
       await expectRejected(monthly("badminton-court-2", 7 * H, 3), "RULE_VIOLATION", /doesn't offer a 3-month plan/);
       await expectRejected(monthly("badminton-court-2", 7 * H + 30, 1), "RULE_VIOLATION");
-      await expectRejected(monthly("badminton-court-2", 6 * H, 1), "RULE_VIOLATION");
+      await expectRejected(monthly("badminton-court-2", 5 * H, 1), "RULE_VIOLATION"); // before 6 AM
+      await expectRejected(monthly("badminton-court-2", 24 * H, 1), "RULE_VIOLATION"); // midnight
       await expectRejected(createMonthlyHold({ courtId: id, startDate: "2027-01-01", months: 2, startMinute: 7 * H, customer }), "INVALID_INPUT");
     } finally {
       await db.update(courts).set({ monthlyPrice3m: before!.monthlyPrice3m }).where(eq(courts.id, id));
@@ -148,11 +172,12 @@ describe("monthly rentals", () => {
   });
 
   it("monthly rentals can't overlap each other, including a 3-month plan over a 1-month one", async () => {
-    await monthly("pickleball-court-2", 9 * H, 1);
-    await expectRejected(monthly("pickleball-court-2", 9 * H, 1), "SLOT_UNAVAILABLE");
-    await expectRejected(monthly("pickleball-court-2", 9 * H, 3), "SLOT_UNAVAILABLE");
-    await expect(monthly("pickleball-court-2", 10 * H, 3)).resolves.toBeDefined();
-    const a = await getMonthlyAvailability({ months: 1, courtSlug: "pickleball-court-2" });
+    await monthly("pickleball-court-1", 9 * H, 1);
+    await expectRejected(monthly("pickleball-court-1", 9 * H, 1), "SLOT_UNAVAILABLE");
+    await expectRejected(monthly("pickleball-court-1", 9 * H, 3), "SLOT_UNAVAILABLE");
+    await expectRejected(monthly("pickleball-court-1", 9 * H, 12), "SLOT_UNAVAILABLE");
+    await expect(monthly("pickleball-court-1", 10 * H, 3)).resolves.toBeDefined();
+    const a = await getMonthlyAvailability({ months: 1, courtSlug: "pickleball-court-1" });
     const state = (m: number) => a.courts[0]!.slots.find((s) => s.startMinute === m)!.state;
     expect([state(9 * H), state(10 * H), state(11 * H)]).toEqual(["HELD", "HELD", "AVAILABLE"]);
   });
@@ -220,5 +245,54 @@ describe("monthly payments", () => {
     const paid = await fakePay(FAKE, checkout.orderId, "captured", 700_000); // ₹7,000 instead of ₹6,000
     await expect(verifyCheckout({ code: booking.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature })).rejects.toThrow();
     expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0]!.status).not.toBe("CONFIRMED");
+  });
+});
+
+describe("hourly booking window — next month opens 3 days before it starts (IST)", () => {
+  it("refuses January hourly bookings on 28 December, through the API's own checks, and opens them at midnight IST on the 29th", async () => {
+    setNow("2026-12-28T23:59:00+05:30");
+    await expectRejected(hourly("badminton-court-1", "2027-01-04", 10 * H), "RULE_VIOLATION", /January 2027 open on Tuesday, 29 December 2026/);
+    await expectRejected(getAvailability({ date: "2027-01-04", duration: 60, courtSlug: "badminton-court-1" }), "RULE_VIOLATION");
+    // The rest of December stays open.
+    await expect(hourly("badminton-court-1", "2026-12-31", 10 * H)).resolves.toMatchObject({ date: "2026-12-31" });
+
+    setNow("2026-12-29T00:00:30+05:30"); // still 28 December in UTC
+    await expect(hourly("badminton-court-1", "2027-01-04", 10 * H)).resolves.toMatchObject({ date: "2027-01-04", total: 50_000 });
+    await expect(hourly("badminton-court-1", "2027-01-31", 10 * H)).resolves.toMatchObject({ date: "2027-01-31" });
+    // February is still closed.
+    await expectRejected(hourly("badminton-court-1", "2027-02-01", 10 * H), "RULE_VIOLATION", /up to Sunday, 31 January 2027/);
+  });
+
+  it("February opens on 29 January; March on 26 February 2027 and 27 February 2028 (leap year)", async () => {
+    setNow("2027-01-28T12:00:00+05:30");
+    await expectRejected(hourly("pickleball-court-1", "2027-02-01", 10 * H), "RULE_VIOLATION");
+    setNow("2027-01-29T12:00:00+05:30");
+    await expect(hourly("pickleball-court-1", "2027-02-01", 10 * H)).resolves.toBeDefined();
+
+    setNow("2027-02-25T12:00:00+05:30");
+    await expectRejected(hourly("pickleball-court-1", "2027-03-02", 10 * H), "RULE_VIOLATION", /26 February 2027/);
+    setNow("2027-02-26T12:00:00+05:30");
+    await expect(hourly("pickleball-court-1", "2027-03-02", 10 * H)).resolves.toBeDefined();
+
+    setNow("2028-02-26T12:00:00+05:30");
+    await expectRejected(hourly("pickleball-court-1", "2028-03-02", 10 * H), "RULE_VIOLATION", /27 February 2028/);
+    setNow("2028-02-27T12:00:00+05:30");
+    await expect(hourly("pickleball-court-1", "2028-03-02", 10 * H)).resolves.toBeDefined();
+  });
+
+  it("existing bookings in a closed month are untouched, and monthly plans keep their own window", async () => {
+    // A confirmed January booking made under the earlier rolling window.
+    const existing = await hourly("basketball-court-1", "2027-01-20", 10 * H);
+    const checkout = await startCheckout(existing);
+    const paid = await fakePay(FAKE, checkout.orderId, "captured");
+    await verifyCheckout({ code: existing.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature });
+
+    setNow("2026-12-27T12:00:00+05:30"); // January closed again for new hourly bookings
+    const [row] = await db.select().from(bookings).where(eq(bookings.id, existing.id));
+    expect(row!.status).toBe("CONFIRMED");
+    // Monthly plans: unchanged rule (also closed until 29 December).
+    await expectRejected(monthly("badminton-court-1", 10 * H), "RULE_VIOLATION", /opens on/);
+    setNow("2026-12-29T12:00:00+05:30");
+    expect((await getMonthlyAvailability({ months: 1, courtSlug: "badminton-court-1" })).period.isOpen).toBe(true);
   });
 });

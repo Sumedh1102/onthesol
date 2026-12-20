@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { monthlyOpeningDate, monthlyPlanPrice, monthlyStartError, rangeHasRentalDay, rentalDays, rentalPeriod, upcomingMonthlyWindow } from "./monthly";
+import { isMonthlyPlan, MONTHLY_PLANS, monthlyOpeningDate, monthlyPlanPrice, monthlyStartError, rangeHasRentalDay, rentalDays, planLabel, rentalPeriod, upcomingMonthlyWindow } from "./monthly";
 
 describe("monthly opening rule (3 calendar days before the month)", () => {
   it("matches the published examples", () => {
@@ -49,5 +49,21 @@ describe("rental periods", () => {
     expect(monthlyPlanPrice(court, 3)).toBe(1_950_000);
     expect(monthlyPlanPrice({ monthlyPrice1m: null, monthlyPrice3m: 1 }, 1)).toBeNull();
     expect(monthlyPlanPrice(court, 6)).toBeNull();
+    expect(monthlyPlanPrice(court, 2)).toBeNull();
+  });
+
+  it("prices 6- and 12-month long-term plans from their own rate-card columns", () => {
+    const court = { monthlyPrice1m: 700_000, monthlyPrice3m: 1_950_000, monthlyPrice6m: 3_750_000, monthlyPrice12m: 7_200_000 };
+    expect(monthlyPlanPrice(court, 6)).toBe(3_750_000);
+    expect(monthlyPlanPrice(court, 12)).toBe(7_200_000);
+    expect(MONTHLY_PLANS.map((p) => p.months)).toEqual([1, 3, 6, 12]);
+    expect(isMonthlyPlan(6) && isMonthlyPlan(12) && !isMonthlyPlan(2)).toBe(true);
+    expect(planLabel(12)).toBe("12 months");
+    expect(planLabel(1)).toBe("1 month");
+  });
+
+  it("a 12-month plan covers twelve whole calendar months", () => {
+    expect(rentalPeriod("2027-01-01", 12)).toMatchObject({ startDate: "2027-01-01", endDate: "2027-12-31" });
+    expect(rentalPeriod("2027-02-01", 6)).toMatchObject({ startDate: "2027-02-01", endDate: "2027-07-31" });
   });
 });

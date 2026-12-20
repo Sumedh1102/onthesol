@@ -39,7 +39,12 @@ export function checkProductionEnv(env: Env): { errors: string[]; warnings: stri
 
   const cron = env.CRON_SECRET ?? "";
   if (!cron || PLACEHOLDER_SECRETS.has(cron)) warnings.push("CRON_SECRET is not set; hold expiry, payment reconciliation and reminders won't run on a schedule.");
-  if (!env.RESEND_API_KEY) warnings.push("RESEND_API_KEY is not set; booking confirmation emails will not be sent.");
+  if (!env.RESEND_API_KEY) warnings.push("RESEND_API_KEY is not set; booking receipts and owner booking notifications will not be emailed.");
+  else if (!env.EMAIL_FROM?.trim() || /example\.(com|org|net)|your-(verified-)?domain/i.test(env.EMAIL_FROM)) {
+    warnings.push("EMAIL_FROM is not set to an address on a domain verified in Resend; Resend will reject booking emails.");
+  }
+  const owner = env.BOOKING_NOTIFICATION_EMAIL?.trim();
+  if (owner && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(owner)) warnings.push("BOOKING_NOTIFICATION_EMAIL is not a valid email address; owner notifications go to the default owner address.");
 
   return { errors, warnings };
 }

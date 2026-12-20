@@ -4,15 +4,16 @@ The app is a standard Next.js server backed by PostgreSQL. Every deploy runs one
 `npm run db:deploy`, which:
 
 1. applies pending database migrations (safe to run from several instances at once), then
-2. fills in anything missing: default settings, the three sports and five courts
+2. fills in anything missing: default settings, the catalogue's sports and courts
    (`scripts/lib/catalogue.ts`, matched by slug) and an administrator from `ADMIN_EMAIL` /
    `ADMIN_PASSWORD`. It never deletes anything and never touches bookings, payments or
    passwords that already exist. When the catalogue has a newer `CATALOGUE_REVISION` than the
-   database (settings key `catalogue`), it applies the catalogue's rate card (prices, monthly
-   plans, surfaces, descriptions) to the catalogue courts **once**, by slug — see
-   [Rate card upgrade](#rate-card-upgrade-catalogue-revision-2). Later admin edits are kept.
+   database (settings key `catalogue`), it applies the rate card (prices, monthly plans,
+   surfaces, descriptions) of the catalogue entries changed since that revision **once**, by
+   slug — see [Rate card upgrade](#rate-card-upgrade-catalogue-revision-2) and
+   [Table Tennis](#table-tennis-catalogue-revision-3). Later admin edits are kept.
 3. With `SEED_DEMO_DATA=true` **and an empty (or demo) database**, it loads the demo facility
-   instead: the five courts and a demo admin, no bookings.
+   instead: the catalogue courts and a demo admin, no bookings.
 
 In production the server checks its configuration on startup and refuses to boot with an unsafe
 setup (missing/weak `AUTH_SECRET`, half-configured or malformed Razorpay keys). Missing Razorpay
@@ -60,11 +61,29 @@ rates). Migration `0005_rental_pricing` and catalogue revision 2 together:
   since the facility hasn't confirmed it. If it is confirmed, create it as a recurring block on
   each badminton court in `/admin/courts` (date range + hours);
 - make the online booking hours a setting (`booking` settings row, `openMinute`/`closeMinute`,
-  default 7 AM – 10 PM, editable in `/admin/courts`). The trigger reads the same row.
+  default 6 AM – 12 AM (midnight), editable in `/admin/courts`). The trigger reads the same row.
 
 Existing bookings and payments are untouched: a booking keeps the amount that was charged.
 Nothing is reset or truncated. The demo (`SEED_DEMO_DATA=true`) is reloaded because
 `DEMO_VERSION` moved to 4.
+
+## Table Tennis (catalogue revision 3)
+
+No migration: Table Tennis reuses the `sports` / `courts` tables. On the next `db:deploy`:
+
+- `Table Tennis Table 1` (`table-tennis-table-1`, Active) is added under the existing
+  `table-tennis` sport, priced from the academy's table tennis price list:
+
+  | Table | 1 h | 2 h | 1 month | 3 months | 6 months | 12 months |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | `table-tennis-table-1` | ₹400 | ₹700 | ₹4,500 | ₹12,500 | ₹24,000 | ₹45,000 |
+
+- the Table Tennis sport's tagline and description lose their "coming soon" text.
+
+Only those two entries change (each catalogue entry records the revision that last changed it):
+badminton, pickleball and basketball prices — including any admin edits — are left alone. The
+price list doesn't say how many tables there are; add further tables in `/admin/courts` once
+confirmed.
 
 ## Razorpay
 
@@ -105,8 +124,10 @@ payment that arrives after its slot was released and taken by someone else.
    | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | your first administrator (password ≥ 12 characters) |
    | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | see Razorpay above |
    | `CRON_SECRET` | `openssl rand -hex 24` (Vercel Cron sends it automatically) |
-   | `RESEND_API_KEY`, `EMAIL_FROM` | recommended, for confirmation emails |
+   | `RESEND_API_KEY`, `EMAIL_FROM` | recommended: receipt + owner notification emails (see Email below) |
+   | `BOOKING_NOTIFICATION_EMAIL` | `onthesol74@gmail.com` (the default when unset) |
    | `NEXT_PUBLIC_SITE_URL` | once you add a custom domain, e.g. `https://courts.example.com` |
+   | `BLOB_READ_WRITE_TOKEN` | set automatically when you connect a Blob store (see Media gallery below) |
 
 4. **Deploy.** The build log shows `✅ Database schema is up to date` and what was set up.
 5. **Custom domain.** Add it under Project → Domains, set `NEXT_PUBLIC_SITE_URL` and redeploy.
@@ -161,15 +182,78 @@ point the demo workflow at a real database.
 
 - [ ] Sign in at `/admin/login` and change the password (Account).
 - [ ] Replace every `[placeholder]` in `src/content/site.ts` (phone, email, address, legal name)
-      and complete the bracketed sections of the policy pages (`src/app/(site)/{privacy,terms,cancellation-policy}`).
+      and complete the bracketed sections of the policy pages (`src/app/(site)/{privacy,terms}`). There is deliberately no public cancellation & refund policy page.
 - [ ] Check court prices (1 h, 2 h, monthly plans), surfaces, descriptions and status in `/admin/courts`.
 - [ ] Confirm the online booking hours with the academy and set them in `/admin/courts`
-      (defaults to 7 AM – 10 PM), and keep `openingHours` in `src/content/site.ts` in line with it.
+      (defaults to 6 AM – 12 AM midnight), and keep `openingHours` in `src/content/site.ts` in line with it.
 - [ ] Confirm the number of pickleball courts before advertising it (the system has two).
 - [ ] Complete the Razorpay steps above and make a test booking end to end.
-- [ ] Email: verify your sending domain in Resend and set `EMAIL_FROM` to an address on it.
+- [ ] Email: verify your sending domain in Resend and set `EMAIL_FROM` to an address on it
+      (see [Email](#email-receipts-and-owner-notifications)), then make a test booking and check that
+      the customer address and `onthesol74@gmail.com` each receive their email with the PDF receipt.
 - [ ] Point an uptime monitor at `https://<your-domain>/api/health`.
 - [ ] Turn on automated backups / point-in-time restore for the database.
+
+## Email: receipts and owner notifications
+
+After every payment Razorpay verifies (browser callback, webhook or the reconciliation job — all go
+through `recordCapture`), two separate emails go out through Resend, each with the official PDF
+receipt attached:
+
+| Delivery | Recipient | Subject |
+| --- | --- | --- |
+| `CUSTOMER_RECEIPT` | the email address entered at booking | `Booking Confirmed – On The Sol \| SP-XXXXXX` |
+| `OWNER_BOOKING_NOTIFICATION` | `BOOKING_NOTIFICATION_EMAIL` (default `onthesol74@gmail.com`) | `NEW BOOKING CONFIRMED – <name> – On The Sol` |
+
+Setup:
+
+1. Create a Resend account, add your domain under **Domains** and add the DNS records it shows
+   (SPF/DKIM). Wait until it shows *Verified*. Resend's shared test sender can only email the
+   account owner's own address, so a verified domain is required for customer receipts.
+2. Create an API key (*Sending access*) and set `RESEND_API_KEY`.
+3. Set `EMAIL_FROM`, e.g. `On The Sol Sports Academy <bookings@your-domain.in>` (on the verified domain).
+4. Optionally set `BOOKING_NOTIFICATION_EMAIL` (defaults to `onthesol74@gmail.com`).
+5. Redeploy. The startup log warns (`[config]`) if the key or sender is missing.
+
+Reliability: each delivery is a row in `notification_deliveries` keyed `<kind>:<payment id>`, so a
+payment confirmed by several mechanisms emails each recipient once; Resend also receives that key
+as its `Idempotency-Key`. Statuses are `SENT` (with Resend's email id), `FAILED` (with the reason)
+or `SKIPPED` (emails off, no key, no customer email, or the booking was cancelled first). A failed
+delivery never affects the booking or payment; the scheduled job (`/api/cron/reminders`) retries it
+up to 8 times, at least 10 minutes apart, without re-sending the other one. Staff see both
+deliveries on the admin booking page (*Emails*) and can retry a failed one there. Customers can also
+download the same receipt from their booking page (signed link). The receipt number is the
+payment's `receipt_number`, so retries never create a new one.
+
+## Media gallery (Vercel Blob)
+
+Admin → *Media Gallery* uploads photos (JPG, PNG, WebP, AVIF up to 15 MB) and videos (MP4, WebM
+up to 200 MB) to **Vercel Blob**; Vercel's own filesystem is temporary, so nothing is stored there.
+
+1. Vercel → your project → **Storage** → **Create Database** → **Blob**, access **Public**, and
+   connect it to the project for Production, Preview and Development. This adds
+   `BLOB_READ_WRITE_TOKEN` to the project's environment variables.
+2. Redeploy. The Media Gallery page then shows the upload area instead of "storage not configured".
+3. Docker or another host: create the store in Vercel the same way and copy its
+   `BLOB_READ_WRITE_TOKEN` into that host's environment.
+
+How it is secured: the browser asks `POST /admin/media/upload` for a short-lived upload token; that
+route requires a signed-in **administrator** (`media.manage`), a same-origin request, an allowed
+content type and a `gallery/…` path, and the token itself limits the type, size (15/200 MB), path
+and lifetime (30 minutes). After the upload the server checks the stored file with Blob (`head`)
+before it records it in `media_items`; anything that doesn't match is deleted. New items are
+published straight away unless the box is unticked; deleting an item removes the file from Blob.
+The CSP (`next.config.ts`) allows `*.public.blob.vercel-storage.com` for images and video.
+
+## Offers
+
+Offers (Admin → *Offers & Discounts*) are a percentage (up to 90%) or a fixed amount (₹1–₹50,000)
+off hourly bookings of 2 or more hours, applied to the 2nd hour onwards only. Migration
+`0011_offer_fixed_discounts.sql` adds the discount type to offers and bookings and marks every
+existing offer and offer booking as PERCENT, so earlier offers keep working unchanged. The website
+launch poster advertises "50% off from the 2nd hour": create a matching 50% offer (all sports, the
+dates of the campaign) so customers are charged what it promises; the offers bar above the
+navigation then shows it automatically.
 
 ## Operations
 

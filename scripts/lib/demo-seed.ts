@@ -21,7 +21,7 @@ export const DEMO_VERSION = 4;
 export const DEMO_ADMIN = { email: "admin@example.com", password: "onthesol@123", name: "Demo Admin" } as const;
 
 export async function seedDemo(db: NodePgDatabase<typeof schema>) {
-  console.log("🌱 Loading the demo facility (5 courts, demo admin; no bookings)…");
+  console.log("🌱 Loading the demo facility (catalogue courts, demo admin; no bookings)…");
   await db.execute(sql`TRUNCATE TABLE
     audit_logs, settings, notification_deliveries, payment_webhook_events, payments, booking_events,
     bookings, court_blocks, courts, sports, sessions, rate_limits, users

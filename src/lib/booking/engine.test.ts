@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { COURTS } from "../../../scripts/lib/catalogue";
-import { computeAvailability, priceForDuration, twoHourSaving, type CourtForAvailability } from "./engine";
-import { checkSlotRules, DEFAULT_BOOKING_HOURS, hourMarks, normalizeBookingHours, startTimes } from "./rules";
+import { computeAvailability, priceForDuration, priceForSlots, type CourtForAvailability } from "./engine";
+import { checkSlotRules, DEFAULT_BOOKING_HOURS, describeHours, hourMarks, normalizeBookingHours, startTimes } from "./rules";
 
 const H = 60;
 
-/** The five catalogue courts, as the engine sees them (prices straight from the rate card). */
+/** The six catalogue courts, as the engine sees them (prices straight from the rate card). */
 const courts: CourtForAvailability[] = COURTS.map((c) => ({
   id: c.slug,
   slug: c.slug,
@@ -13,7 +13,6 @@ const courts: CourtForAvailability[] = COURTS.map((c) => ({
   sportSlug: c.sport,
   status: "ACTIVE",
   price1h: c.price1h,
-  price2h: c.price2h,
 }));
 const court = (slug: string) => courts.find((c) => c.slug === slug)!;
 
@@ -21,26 +20,49 @@ const base = { date: "2026-10-20", courts, bookings: [], blocks: [], nowMinute: 
 const slotOf = (result: ReturnType<typeof computeAvailability>, courtId: string, start: number) =>
   result.courts.find((c) => c.courtId === courtId)!.slots.find((s) => s.startMinute === start)!;
 
-describe("priceForDuration — exact rate-card prices (paise)", () => {
-  const expected: [string, number, number][] = [
-    ["badminton-court-1", 50_000, 90_000], // Green Mat 5 mm: ₹500 / ₹900
-    ["badminton-court-2", 40_000, 70_000], // Wooden Finish 2.5 mm: ₹400 / ₹700
-    ["pickleball-court-1", 40_000, 70_000], // ₹400 / ₹700
-    ["pickleball-court-2", 40_000, 70_000], // same published tariff
-    ["basketball-court-1", 70_000, 130_000], // ₹700 / ₹1,300
+describe("priceForDuration — each court's hourly rate (paise)", () => {
+  const expected: [string, number][] = [
+    ["badminton-court-1", 50_000], // Green Mat 5 mm: ₹500/hour
+    ["badminton-court-2", 40_000], // Wooden Finish 2.5 mm: ₹400/hour
+    ["pickleball-court-1", 40_000],
+    ["pickleball-court-2", 40_000],
+    ["basketball-court-1", 70_000],
+    ["table-tennis-table-1", 40_000],
   ];
-  for (const [slug, oneHour, twoHours] of expected) {
-    it(`${slug}: ₹${oneHour / 100} for 1 hour, ₹${twoHours / 100} for 2 hours`, () => {
-      expect(priceForDuration(court(slug), 60)).toBe(oneHour);
-      expect(priceForDuration(court(slug), 120)).toBe(twoHours);
+  for (const [slug, hourly] of expected) {
+    it(`${slug}: ₹${hourly / 100} for 1 hour, ₹${(hourly * 2) / 100} for 2 hours`, () => {
+      expect(priceForDuration(court(slug), 60)).toBe(hourly);
+      expect(priceForDuration(court(slug), 120)).toBe(hourly * 2);
     });
   }
+});
 
-  it("two-hour prices are package prices, not twice the hourly price", () => {
-    for (const c of courts) expect(priceForDuration(c, 120)).toBeLessThan(priceForDuration(c, 60) * 2);
-    expect(twoHourSaving(court("badminton-court-1"))).toBe(10_000);
-    expect(twoHourSaving(court("basketball-court-1"))).toBe(10_000);
-    expect(twoHourSaving({ price1h: 50_000, price2h: 120_000 })).toBe(0);
+describe("priceForSlots — the same rate for every hour", () => {
+  it("₹500/hour: 1 h ₹500, 2 h ₹1,000, 3 h ₹1,500, 4 h ₹2,000, 5 h ₹2,500", () => {
+    const c = { price1h: 50_000 };
+    expect([1, 2, 3, 4, 5].map((n) => priceForSlots(c, n))).toEqual([50_000, 100_000, 150_000, 200_000, 250_000]);
+    expect(priceForDuration(c, 180)).toBe(150_000);
+  });
+
+  it("Badminton Court 1 no longer uses the old ₹500 + ₹400 + ₹450 tiers", () => {
+    expect([1, 2, 3, 4].map((n) => priceForSlots(court("badminton-court-1"), n))).toEqual([50_000, 100_000, 150_000, 200_000]);
+  });
+
+  it("every court uses its own hourly rate (nothing is hard-coded)", () => {
+    for (const c of courts) for (let n = 1; n <= 24; n++) expect(priceForSlots(c, n)).toBe(c.price1h * n);
+    expect([1, 2, 3].map((n) => priceForSlots(court("basketball-court-1"), n))).toEqual([70_000, 140_000, 210_000]);
+    expect(priceForSlots({ price1h: 45_050 }, 3)).toBe(135_150);
+  });
+
+  it("ignores legacy package prices still stored on a court", () => {
+    const legacy = { price1h: 50_000, price2h: 90_000, longerPrices: [135_000, 180_000] };
+    expect([2, 3, 4].map((n) => priceForSlots(legacy, n))).toEqual([100_000, 150_000, 200_000]);
+  });
+
+  it("rejects impossible slot counts", () => {
+    expect(() => priceForSlots(court("badminton-court-1"), 0)).toThrow();
+    expect(() => priceForSlots(court("badminton-court-1"), 1.5)).toThrow();
+    expect(() => priceForSlots(court("badminton-court-1"), 25)).toThrow();
   });
 });
 
@@ -72,34 +94,36 @@ describe("computeAvailability — prices", () => {
 });
 
 describe("booking hours", () => {
-  it("defaults to 7 AM – 10 PM", () => {
-    expect(DEFAULT_BOOKING_HOURS).toEqual({ openMinute: 7 * H, closeMinute: 22 * H });
-    expect(hourMarks()).toHaveLength(15);
+  it("defaults to 6 AM – 12 AM (midnight)", () => {
+    expect(DEFAULT_BOOKING_HOURS).toEqual({ openMinute: 6 * H, closeMinute: 24 * H });
+    expect(hourMarks()).toHaveLength(18);
+    expect(describeHours(DEFAULT_BOOKING_HOURS)).toBe("6:00 AM – 12:00 AM (midnight)");
   });
 
   it("offers hourly one-hour slots from opening, the last one ending at closing", () => {
     const times = startTimes(60);
-    expect(times[0]).toBe(7 * H);
-    expect(times.at(-1)).toBe(21 * H);
-    expect(times).toHaveLength(15);
+    expect(times[0]).toBe(6 * H);
+    expect(times.at(-1)).toBe(23 * H); // 11 PM – 12 AM is the last one-hour slot
+    expect(times).toHaveLength(18);
   });
 
   it("offers two-hour slots that never run past closing", () => {
     const times = startTimes(120);
-    expect(times[0]).toBe(7 * H);
-    expect(times.at(-1)).toBe(20 * H);
-    expect(times.every((s) => s + 120 <= 22 * H)).toBe(true);
+    expect(times[0]).toBe(6 * H);
+    expect(times.at(-1)).toBe(22 * H); // 10 PM – 12 AM is the last two-hour slot
+    expect(times.every((s) => s + 120 <= 24 * H)).toBe(true);
   });
 
   it("follows configured hours", () => {
-    const hours = { openMinute: 6 * H, closeMinute: 23 * H };
-    expect(startTimes(60, hours)[0]).toBe(6 * H);
-    expect(startTimes(120, hours).at(-1)).toBe(21 * H);
-    expect(checkSlotRules(6 * H, 60, hours)).toBeNull();
-    expect(checkSlotRules(22 * H, 60, hours)).toBeNull();
-    expect(checkSlotRules(6 * H, 60)?.code).toBe("OUTSIDE_HOURS");
+    const hours = { openMinute: 7 * H, closeMinute: 22 * H };
+    expect(startTimes(60, hours)[0]).toBe(7 * H);
+    expect(startTimes(120, hours).at(-1)).toBe(20 * H);
+    expect(checkSlotRules(7 * H, 60, hours)).toBeNull();
+    expect(checkSlotRules(21 * H, 60, hours)).toBeNull();
+    expect(checkSlotRules(6 * H, 60, hours)?.code).toBe("OUTSIDE_HOURS");
+    expect(checkSlotRules(22 * H, 60, hours)?.code).toBe("OUTSIDE_HOURS");
     const result = computeAvailability({ ...base, duration: 60, hours });
-    expect(result.courts[0]!.slots).toHaveLength(17);
+    expect(result.courts[0]!.slots).toHaveLength(15);
   });
 
   it("normalizes stored hours exactly like the database trigger (invalid → defaults)", () => {
@@ -107,7 +131,7 @@ describe("booking hours", () => {
     expect(normalizeBookingHours({ openMinute: 0, closeMinute: 1440 })).toEqual({ openMinute: 0, closeMinute: 1440 });
     expect(normalizeBookingHours({})).toEqual(DEFAULT_BOOKING_HOURS);
     expect(normalizeBookingHours(null)).toEqual(DEFAULT_BOOKING_HOURS);
-    expect(normalizeBookingHours({ openMinute: 480 })).toEqual({ openMinute: 480, closeMinute: 1320 }); // missing key → its default
+    expect(normalizeBookingHours({ openMinute: 480 })).toEqual({ openMinute: 480, closeMinute: 1440 }); // missing key → its default
     for (const bad of [
       { openMinute: 450, closeMinute: 1320 }, // not on the hour
       { openMinute: 1320, closeMinute: 420 }, // closes before opening
@@ -125,30 +149,52 @@ describe("booking hours", () => {
 
 describe("checkSlotRules — durations and alignment", () => {
   it("allows the first and last hour of the day", () => {
-    expect(checkSlotRules(7 * H, 60)).toBeNull();
-    expect(checkSlotRules(21 * H, 60)).toBeNull();
+    expect(checkSlotRules(6 * H, 60)).toBeNull();
+    expect(checkSlotRules(23 * H, 60)).toBeNull(); // 11 PM – 12 AM
+    expect(checkSlotRules(22 * H, 120)).toBeNull(); // 10 PM – 12 AM
   });
 
   it("rejects anything before opening or ending after closing", () => {
-    expect(checkSlotRules(6 * H, 60)?.code).toBe("OUTSIDE_HOURS");
-    expect(checkSlotRules(21 * H, 120)?.code).toBe("OUTSIDE_HOURS");
-    expect(checkSlotRules(22 * H, 60)?.code).toBe("OUTSIDE_HOURS");
+    expect(checkSlotRules(5 * H, 60)?.code).toBe("OUTSIDE_HOURS");
+    expect(checkSlotRules(5 * H, 120)?.code).toBe("OUTSIDE_HOURS");
+    expect(checkSlotRules(23 * H, 120)?.code).toBe("OUTSIDE_HOURS"); // would end at 1 AM
+    expect(checkSlotRules(24 * H, 60)?.code).toBe("OUTSIDE_HOURS");
   });
 
-  it("only accepts one- or two-hour bookings starting on the hour", () => {
+  it("accepts any whole number of one-hour slots starting on the hour", () => {
     expect(checkSlotRules(9 * H, 90)?.code).toBe("INVALID_DURATION");
     expect(checkSlotRules(9 * H, 30)?.code).toBe("INVALID_DURATION");
-    expect(checkSlotRules(9 * H, 180)?.code).toBe("INVALID_DURATION");
+    expect(checkSlotRules(9 * H, 0)?.code).toBe("INVALID_DURATION");
     expect(checkSlotRules(9 * H + 30, 60)?.code).toBe("MISALIGNED");
     expect(checkSlotRules(9 * H, 120)).toBeNull();
+    expect(checkSlotRules(9 * H, 180)).toBeNull();
+    expect(checkSlotRules(9 * H, 5 * H)).toBeNull();
+  });
+
+  it("never lets a multi-slot booking run past closing or start before opening", () => {
+    expect(checkSlotRules(21 * H, 3 * H)).toBeNull(); // 9 PM – midnight
+    expect(checkSlotRules(22 * H, 3 * H)?.code).toBe("OUTSIDE_HOURS");
+    expect(checkSlotRules(5 * H, 2 * H)?.code).toBe("OUTSIDE_HOURS");
+    expect(checkSlotRules(6 * H, 18 * H)).toBeNull(); // the whole day
+    expect(checkSlotRules(6 * H, 19 * H)?.code).toBe("OUTSIDE_HOURS");
   });
 });
 
 describe("computeAvailability — slot states", () => {
-  it("returns all five courts with 15 one-hour slots each", () => {
+  it("returns all six courts with 18 one-hour slots each (6 AM – midnight)", () => {
     const result = computeAvailability({ ...base, duration: 60 });
-    expect(result.courts).toHaveLength(5);
-    for (const c of result.courts) expect(c.slots).toHaveLength(15);
+    expect(result.courts).toHaveLength(6);
+    for (const c of result.courts) expect(c.slots).toHaveLength(18);
+  });
+
+  it("leaves coming-soon courts out of availability", () => {
+    const result = computeAvailability({
+      ...base,
+      duration: 60,
+      courts: courts.map((c) => (c.slug === "pickleball-court-2" ? { ...c, status: "COMING_SOON" as const } : c)),
+    });
+    expect(result.courts.map((c) => c.courtSlug)).not.toContain("pickleball-court-2");
+    expect(result.courts.map((c) => c.courtSlug)).toContain("pickleball-court-1");
   });
 
   it("has no fixed badminton closure: 5–7 PM is bookable on every court", () => {

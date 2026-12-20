@@ -57,6 +57,48 @@
       "when": 1796218165828,
       "tag": "0007_monthly_bookings",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797000000000,
+      "tag": "0008_operating_hours_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797268122485,
+      "tag": "0009_slot_bookings_offers",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797437055709,
+      "tag": "0010_booking_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797760525015,
+      "tag": "0011_offer_fixed_discounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797761029928,
+      "tag": "0012_media_gallery",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797792602034,
+      "tag": "0013_cash_refunds",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/server/db";
-import { auditLogs, bookings, courts, payments, sessions, users, courtBlocks } from "@/server/db/schema";
+import { auditLogs, bookings, cashRefunds, courts, payments, sessions, users, courtBlocks } from "@/server/db/schema";
 import { addDays, todayInTz } from "@/lib/time";
 import { audit } from "@/server/audit";
 import { hashPassword } from "@/server/auth/password";
@@ -156,34 +156,101 @@ describe("server-side permissions (direct action calls)", () => {
     expect(await db.select().from(users).where(eq(users.email, "np@staff.test"))).toHaveLength(0);
   });
 
-  it("stops a supervisor cancelling WITH a refund, but lets them cancel without one", async () => {
+  async function paidBooking(start = 9 * 60) {
+    const court = await courtRow();
+    const booking = await createBookingHold({ courtId: court.id, date: addDays(todayInTz(), 1), startMinute: start, duration: 60, customer: { name: "Pat Player", phone: "+919876543210", email: "p@example.com" } });
+    const checkout = await startCheckout(booking);
+    const paid = await fakePay(FAKE, checkout.orderId, "captured");
+    await verifyCheckout({ code: booking.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature });
+    return booking;
+  }
+  const cashForm = (bookingId: string, o: Record<string, string> = {}) => form({ bookingId, reason: "Court maintenance", refundAmount: "500", refundStatus: "PENDING", refundedOn: "", notes: "", ...o });
+  const statusOf = async (id: string) => (await db.select().from(bookings).where(eq(bookings.id, id)))[0]!.status;
+  const redirected = { digest: expect.stringContaining("NEXT_REDIRECT") };
+
+  it("lets a supervisor cancel an unpaid hold, but never a paid booking", async () => {
     const sup = await makeUser("SUPERVISOR", "Sam Super");
     const court = await courtRow();
-    const booking = await createBookingHold({ courtId: court.id, date: addDays(todayInTz(), 3), startMinute: 9 * 60, duration: 60, customer: { name: "Pat Player", phone: "+919876543210", email: "p@example.com" } });
+    const hold = await createBookingHold({ courtId: court.id, date: addDays(todayInTz(), 1), startMinute: 7 * 60, duration: 60, customer: { name: "Pat Player", phone: "+919876543210", email: "p@example.com" } });
+    const paid = await paidBooking();
     await signInAs(sup);
 
-    const refused = await actions.cancelBookingAction(null, form({ bookingId: booking.id, reason: "Rain", refund: "yes" }));
+    const refused = await actions.cancelBookingAction(null, form({ bookingId: paid.id, reason: "Rain" }));
     expect(refused).toMatchObject({ ok: false, error: expect.stringContaining("administrator") });
-    expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0]!.status).toBe("PENDING");
+    expect(await statusOf(paid.id)).toBe("CONFIRMED");
 
-    await expect(actions.cancelBookingAction(null, form({ bookingId: booking.id, reason: "Rain", refund: "no" }))).rejects.toMatchObject({ digest: expect.stringContaining("NEXT_REDIRECT") });
-    expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0]!.status).toBe("CANCELLED");
+    await expect(actions.cancelBookingAction(null, form({ bookingId: hold.id, reason: "Rain" }))).rejects.toMatchObject(redirected);
+    expect(await statusOf(hold.id)).toBe("CANCELLED");
     expect(await activity("booking.cancel")).toMatchObject([{ actorId: sup.id, actorRole: "SUPERVISOR" }]);
   });
 
-  it("lets a supervisor block and unblock court slots and change their own password", async () => {
+  it("refuses a supervisor every cash refund operation on the server, and lets an administrator do them", async () => {
     const sup = await makeUser("SUPERVISOR", "Sam Super");
-    const court = await courtRow();
+    const admin = await makeUser("ADMIN", "Ada Admin");
+    const booking = await paidBooking();
     await signInAs(sup);
-    const day = addDays(todayInTz(), 5);
+    for (const result of [
+      await actions.cancelPaidBookingAction(null, cashForm(booking.id)),
+      await actions.cancelPaidBookingAction(null, cashForm(booking.id, { refundStatus: "COMPLETED", refundedOn: todayInTz() })),
+      await actions.recordCashRefundAction(null, cashForm(booking.id)),
+      await actions.completeCashRefundAction(null, form({ bookingId: booking.id, refundedOn: todayInTz(), notes: "", handedOver: "yes" })),
+    ]) {
+      expect(result).toMatchObject({ ok: false, error: expect.stringContaining("administrator") });
+    }
+    expect(await statusOf(booking.id)).toBe("CONFIRMED");
+    expect(await db.select().from(cashRefunds)).toHaveLength(0);
 
-    expect(ok(await actions.createBlockAction(null, form({ courtId: court.id, type: "MAINTENANCE", startDate: day, endDate: day, wholeDay: "yes", reason: "Net repair" })))).toBe(true);
+    await signInAs(admin);
+    // The amount can't exceed what was paid, and the handover needs a date.
+    expect(await actions.cancelPaidBookingAction(null, cashForm(booking.id, { refundAmount: "500.01" }))).toMatchObject({ ok: false });
+    expect(await actions.cancelPaidBookingAction(null, cashForm(booking.id, { refundStatus: "COMPLETED" }))).toMatchObject({ ok: false, fieldErrors: { refundedOn: [expect.any(String)] } });
+    await expect(actions.cancelPaidBookingAction(null, cashForm(booking.id, { notes: "Collect on Friday" }))).rejects.toMatchObject({ digest: expect.stringContaining("cancelled-cash-pending") });
+    expect(await statusOf(booking.id)).toBe("CANCELLED");
+    const [pending] = await db.select().from(cashRefunds);
+    expect(pending).toMatchObject({ status: "PENDING", amount: 50_000, method: "CASH", recordedById: admin.id, completedById: null });
+
+    // A supervisor still can't mark it handed over.
+    await signInAs(sup);
+    expect(await actions.completeCashRefundAction(null, form({ bookingId: booking.id, refundedOn: todayInTz(), notes: "", handedOver: "yes" }))).toMatchObject({ ok: false });
+
+    await signInAs(admin);
+    expect(await actions.completeCashRefundAction(null, form({ bookingId: booking.id, refundedOn: todayInTz(), notes: "" }))).toMatchObject({ ok: false }); // not confirmed
+    await expect(actions.completeCashRefundAction(null, form({ bookingId: booking.id, refundedOn: todayInTz(), notes: "", handedOver: "yes" }))).rejects.toMatchObject({ digest: expect.stringContaining("cash-refunded") });
+    const [done] = await db.select().from(cashRefunds);
+    expect(done).toMatchObject({ status: "COMPLETED", refundedOn: todayInTz(), completedById: admin.id });
+    // The original Razorpay payment is kept as it was.
+    expect((await db.select().from(payments).where(eq(payments.bookingId, booking.id)))[0]).toMatchObject({ status: "PAID", refundStatus: null });
+
+    expect(await activity("booking.cancel_cash_refund")).toMatchObject([{ actorId: admin.id, actorRole: "ADMIN" }]);
+    expect(await activity("booking.cash_refund_completed")).toMatchObject([{ actorId: admin.id, actorRole: "ADMIN" }]);
+  });
+
+  it("keeps a supervisor out of court management (blocks included) but lets them change their own password", async () => {
+    const sup = await makeUser("SUPERVISOR", "Sam Super");
+    const admin = await makeUser("ADMIN", "Ada Admin");
+    const court = await courtRow();
+    const day = addDays(todayInTz(), 5);
+    const blockForm = () => form({ courtId: court.id, type: "MAINTENANCE", startDate: day, endDate: day, wholeDay: "yes", reason: "Net repair" });
+
+    await signInAs(sup);
+    expect(await actions.createBlockAction(null, blockForm())).toMatchObject({ ok: false });
+    expect(await db.select().from(courtBlocks)).toHaveLength(0);
+
+    // An administrator's block can't be removed by a supervisor either.
+    await signInAs(admin);
+    expect(ok(await actions.createBlockAction(null, blockForm()))).toBe(true);
     const [block] = await db.select().from(courtBlocks);
     expect(block).toBeDefined();
+    await signInAs(sup);
+    await expect(actions.deleteBlockAction(form({ blockId: block!.id }))).rejects.toThrow(/administrator/);
+    expect(await db.select().from(courtBlocks)).toHaveLength(1);
+
+    await signInAs(admin);
     await actions.deleteBlockAction(form({ blockId: block!.id }));
     expect(await db.select().from(courtBlocks)).toHaveLength(0);
     expect((await activity()).map((e) => e.action)).toEqual(expect.arrayContaining(["court.block", "court.unblock"]));
 
+    await signInAs(sup);
     const changed = await actions.changePassword(null, form({ current: PASSWORD, password: "another-long-password", confirm: "another-long-password" }));
     expect(changed.ok).toBe(true);
     const pw = await activity("auth.password_changed");
@@ -203,7 +270,6 @@ describe("server-side permissions (direct action calls)", () => {
           surface: court.surface ?? "",
           status: "MAINTENANCE",
           price1h: String(court.price1h / 100 + 100),
-          price2h: String(court.price2h / 100),
           monthlyPrice1m: String((court.monthlyPrice1m ?? 600_000) / 100 + 500),
           monthlyPrice3m: String((court.monthlyPrice3m ?? 1_800_000) / 100),
           monthlyPrice6m: String((court.monthlyPrice6m ?? 3_600_000) / 100),
@@ -211,11 +277,16 @@ describe("server-side permissions (direct action calls)", () => {
         }),
       );
       expect(result.ok).toBe(true);
+      // Only the hourly rate changes; the stored legacy package prices are left as they were.
+      const after = await courtRow();
+      expect([after.price1h, after.price2h, after.longerPrices]).toEqual([court.price1h + 10_000, court.price2h, court.longerPrices]);
+      const zero = await actions.updateCourtAction(null, form({ courtId: court.id, description: "", surface: "", status: "ACTIVE", price1h: "0", monthlyPrice1m: "", monthlyPrice3m: "", monthlyPrice6m: "", monthlyPrice12m: "" }));
+      expect(zero).toMatchObject({ ok: false });
       const actionsLogged = (await activity()).map((e) => e.action);
       expect(actionsLogged).toEqual(expect.arrayContaining(["court.update", "court.price_hourly_changed", "court.price_monthly_changed", "court.status_changed"]));
       expect((await activity("court.price_hourly_changed"))[0]).toMatchObject({ actorId: admin.id, actorRole: "ADMIN" });
     } finally {
-      await db.update(courts).set({ price1h: court.price1h, price2h: court.price2h, monthlyPrice1m: court.monthlyPrice1m, monthlyPrice3m: court.monthlyPrice3m, monthlyPrice6m: court.monthlyPrice6m, monthlyPrice12m: court.monthlyPrice12m, status: court.status }).where(eq(courts.id, court.id));
+      await db.update(courts).set({ price1h: court.price1h, price2h: court.price2h, monthlyPrice1m: court.monthlyPrice1m, monthlyPrice3m: court.monthlyPrice3m, monthlyPrice6m: court.monthlyPrice6m, monthlyPrice12m: court.monthlyPrice12m, longerPrices: court.longerPrices, status: court.status }).where(eq(courts.id, court.id));
     }
   });
 });
@@ -315,7 +386,7 @@ describe("staff management", () => {
 describe("activity log", () => {
   it("captures the customer booking and payment journey as system events", async () => {
     const court = await courtRow();
-    const booking = await createBookingHold({ courtId: court.id, date: addDays(todayInTz(), 4), startMinute: 10 * 60, duration: 60, customer: { name: "Pat Player", phone: "+919876543210", email: "p@example.com" } });
+    const booking = await createBookingHold({ courtId: court.id, date: addDays(todayInTz(), 1), startMinute: 10 * 60, duration: 60, customer: { name: "Pat Player", phone: "+919876543210", email: "p@example.com" } });
     const checkout = await startCheckout(booking);
     const paid = await fakePay(FAKE, checkout.orderId, "captured");
     await verifyCheckout({ code: booking.code, orderId: checkout.orderId, paymentId: paid.paymentId, signature: paid.signature });

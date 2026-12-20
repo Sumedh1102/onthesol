@@ -16,6 +16,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../src/server/db/schema";
+import { normalizeDatabaseUrl } from "../src/server/db/url";
 import { hashPassword } from "../src/server/auth/password";
 import { MIN_ADMIN_PASSWORD } from "./lib/setup";
 
@@ -37,7 +38,7 @@ async function askPassword(): Promise<string> {
 
 async function main() {
   const [command, emailArg, name] = process.argv.slice(2);
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  const pool = new Pool({ connectionString: normalizeDatabaseUrl(process.env.DATABASE_URL), max: 1 });
   const db = drizzle(pool, { schema });
   const byEmail = (email: string) => eq(sql`lower(${schema.users.email})`, email.trim().toLowerCase());
   try {

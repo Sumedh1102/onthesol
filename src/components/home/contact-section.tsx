@@ -1,10 +1,12 @@
-import { ArrowUpRight, Clock3, Mail, MapPin, Phone } from "lucide-react";
+import { ArrowUpRight, Clock3, Mail, MapPin, Navigation, Phone } from "lucide-react";
 import { ContactValue } from "@/components/site/contact-value";
-import { mailHref, mapHref, site, telHref } from "@/content/site";
+import { SocialLinks } from "@/components/site/social-links";
+import { buttonClass } from "@/components/ui/button";
+import { directionsHref, mailHref, site, telHref } from "@/content/site";
 import { describeHours, type BookingHours } from "@/lib/booking/rules";
 
 export function ContactSection({ hours }: { hours: BookingHours }) {
-  const directions = mapHref(site.contact.mapQuery);
+  const directions = directionsHref();
   const items = [
     {
       icon: Phone,
@@ -15,7 +17,7 @@ export function ContactSection({ hours }: { hours: BookingHours }) {
         </span>
       )),
     },
-    { icon: Mail, label: "Email", content: <ContactValue value={site.contact.email} href={mailHref(site.contact.email)} className="break-all" /> },
+    { icon: Mail, label: "Email", content: <ContactValue value={site.contact.email} href={mailHref(site.contact.email)} className="break-all text-neon-ink underline decoration-neon/50 underline-offset-4" /> },
     {
       icon: MapPin,
       label: "Visit",
@@ -26,11 +28,9 @@ export function ContactSection({ hours }: { hours: BookingHours }) {
               <ContactValue value={l} href={null} />
             </span>
           ))}
-          {directions ? (
-            <a href={directions} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-neon-ink hover:underline">
-              Get directions <ArrowUpRight aria-hidden className="size-4" />
-            </a>
-          ) : null}
+          <a href={directions} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-neon-ink hover:underline">
+            Get directions <ArrowUpRight aria-hidden className="size-4" />
+          </a>
         </>
       ),
     },
@@ -69,6 +69,10 @@ export function ContactSection({ hours }: { hours: BookingHours }) {
             <span className="font-semibold text-ink">SP-</span>) so we can find it quickly.
           </p>
           <p className="mt-4 max-w-md text-sm text-subtle">Timings and availability are subject to change. Advance booking is recommended.</p>
+          <div className="mt-8">
+            <p className="eyebrow text-subtle">Follow us</p>
+            <SocialLinks withLabels className="mt-3" />
+          </div>
         </div>
         <ul className="grid gap-4 self-start sm:grid-cols-2">
           {items.map(({ icon: Icon, label, content }) => (
@@ -81,6 +85,45 @@ export function ContactSection({ hours }: { hours: BookingHours }) {
             </li>
           ))}
         </ul>
+      </div>
+
+      {/* The academy on Google Maps (Google's own embed of the listing) with directions. */}
+      <div className="mx-auto mt-12 max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="card overflow-hidden" data-testid="location-map">
+          <div className="grid lg:grid-cols-[minmax(0,1fr)_22rem]">
+            <div className="relative aspect-[4/3] bg-paper sm:aspect-[16/9] lg:aspect-auto lg:min-h-[24rem]">
+              <iframe
+                src={site.location.embedUrl}
+                title={`${site.name} on Google Maps`}
+                className="absolute inset-0 size-full border-0"
+                loading="lazy"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allowFullScreen
+              />
+            </div>
+            <div className="flex flex-col justify-center gap-5 bg-ink p-6 text-white sm:p-8">
+              <div>
+                <p className="eyebrow text-neon">Find us</p>
+                <p className="display mt-2 text-[1.6rem] leading-tight">{site.name}</p>
+                <address className="mt-3 text-sm leading-relaxed text-white/80 not-italic">
+                  {site.contact.addressLines.map((l) => (
+                    <span key={l} className="block">
+                      {l}
+                    </span>
+                  ))}
+                </address>
+              </div>
+              <div className="flex flex-col gap-2.5 sm:flex-row lg:flex-col">
+                <a href={directions} target="_blank" rel="noopener noreferrer" className={buttonClass({ variant: "primary", size: "lg" }, "justify-center")} data-testid="get-directions">
+                  <Navigation aria-hidden className="size-4" /> Get Directions
+                </a>
+                <a href={site.location.placeUrl} target="_blank" rel="noopener noreferrer" className={buttonClass({ variant: "ghostLight", size: "md" }, "justify-center")}>
+                  View on Google Maps <ArrowUpRight aria-hidden className="size-4" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   );

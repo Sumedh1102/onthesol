@@ -6,11 +6,14 @@ import { Button, Spinner } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { createBlockAction, deleteBlockAction, updateBookingHoursAction, updateCourtAction } from "@/server/actions/admin";
 import type { BookingHours } from "@/lib/booking/rules";
-import { formatHour, formatMoney } from "@/lib/format";
+import { formatHour } from "@/lib/format";
+
+/** "6 AM" … "12 AM (midnight)" for the end-of-day mark. */
+const hourLabel = (m: number) => (m === 24 * 60 ? "12 AM (midnight)" : formatHour(m));
 import { MONTHLY_TERMS } from "@/lib/pricing";
 import { FormMessage, fieldError } from "./form-message";
 
-/** Hour marks from opening to closing, inclusive (e.g. 7 AM … 10 PM). */
+/** Hour marks from opening to closing, inclusive (e.g. 6 AM … 12 AM midnight). */
 function hourOptions(hours: BookingHours) {
   const out: number[] = [];
   for (let m = hours.openMinute; m <= hours.closeMinute; m += 60) out.push(m);
@@ -53,7 +56,7 @@ export function BlockForm({ courtId, today, hours }: { courtId: string; today: s
             <Select id="block-from" name="startMinute" defaultValue={String(defaultFrom)}>
               {HOURS.slice(0, -1).map((m) => (
                 <option key={m} value={m}>
-                  {formatHour(m)}
+                  {hourLabel(m)}
                 </option>
               ))}
             </Select>
@@ -62,7 +65,7 @@ export function BlockForm({ courtId, today, hours }: { courtId: string; today: s
             <Select id="block-to" name="endMinute" defaultValue={String(defaultFrom + 60)}>
               {HOURS.slice(1).map((m) => (
                 <option key={m} value={m}>
-                  {formatHour(m)}
+                  {hourLabel(m)}
                 </option>
               ))}
             </Select>
@@ -103,8 +106,8 @@ type CourtForForm = {
   description: string | null;
   surface: string | null;
   status: string;
+  /** Hourly rate (paise). */
   price1h: number;
-  price2h: number;
   monthlyPrice1m: number | null;
   monthlyPrice3m: number | null;
   monthlyPrice6m: number | null;
@@ -126,17 +129,13 @@ function RupeeInput({ id, name, defaultValue, required, describedBy, invalid }: 
 }
 
 /**
- * Status, surface, description and the court's rate card: the exact one-hour and two-hour
- * prices that online bookings charge, and the monthly plans shown on the website.
+ * Status, surface, description and the court's prices: the hourly rate online bookings charge
+ * (the same for every hour) and the monthly plans shown on the website. Only the input fields
+ * show amounts; the Courts section displays no price summaries or breakdowns.
  */
 export function CourtSettingsForm({ court, upcoming, sportName }: { court: CourtForForm; upcoming: number; sportName: string }) {
   const [state, dispatch, pending] = useActionState(updateCourtAction, null);
   const [status, setStatus] = useState(court.status);
-  const [p1, setP1] = useState(rupeesValue(court.price1h));
-  const [p2, setP2] = useState(rupeesValue(court.price2h));
-  const n1 = Number(p1);
-  const n2 = Number(p2);
-  const saving = Number.isFinite(n1) && Number.isFinite(n2) && n1 > 0 && n2 > 0 ? n1 * 2 - n2 : 0;
   return (
     <form onSubmit={submitWithoutReset(dispatch)} className="space-y-5" noValidate>
       <input type="hidden" name="courtId" value={court.id} />
@@ -145,6 +144,7 @@ export function CourtSettingsForm({ court, upcoming, sportName }: { court: Court
         <Select id="court-status" name="status" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="ACTIVE">Active — bookable</option>
           <option value="MAINTENANCE">Maintenance — shown, not bookable</option>
+          <option value="COMING_SOON">Coming soon — shown with a badge, not bookable</option>
           <option value="INACTIVE">Inactive — hidden from the website</option>
         </Select>
       </Field>
@@ -156,30 +156,9 @@ export function CourtSettingsForm({ court, upcoming, sportName }: { court: Court
 
       <fieldset className="rounded-xl border border-line p-4">
         <legend className="px-1 text-sm font-semibold">Hourly rental — charged for online bookings</legend>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="court-price1h" label="1 hour (₹)" error={fieldError(state, "price1h")}>
-            <div className="relative">
-              <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-muted">
-                ₹
-              </span>
-              <Input id="court-price1h" name="price1h" type="text" inputMode="numeric" autoComplete="off" value={p1} onChange={(e) => setP1(e.target.value)} required className="tabular pl-8" />
-            </div>
-          </Field>
-          <Field
-            id="court-price2h"
-            label="2 hours (₹)"
-            hint={saving > 0 ? `Package price — saves ${formatMoney(saving * 100)} vs two 1-hour bookings.` : "Package price for two consecutive hours (not necessarily 2 × the 1-hour price)."}
-            error={fieldError(state, "price2h")}
-          >
-            <div className="relative">
-              <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-muted">
-                ₹
-              </span>
-              <Input id="court-price2h" name="price2h" type="text" inputMode="numeric" autoComplete="off" value={p2} onChange={(e) => setP2(e.target.value)} required className="tabular pl-8" />
-            </div>
-          </Field>
-        </div>
-        <p className="mt-3 text-xs text-muted">The same price applies at every time of day.</p>
+        <Field id="court-price1h" label="Hourly rate (₹)" hint="Every hour costs this rate: a booking of 3 hours is charged 3 × the hourly rate, at any time of day." error={fieldError(state, "price1h")}>
+          <RupeeInput id="court-price1h" name="price1h" defaultValue={rupeesValue(court.price1h)} required invalid={!!fieldError(state, "price1h")} />
+        </Field>
       </fieldset>
 
       <fieldset className="rounded-xl border border-line p-4">
@@ -219,8 +198,8 @@ export function BookingHoursForm({ hours }: { hours: BookingHours }) {
     <form onSubmit={submitWithoutReset(dispatch)} className="space-y-4" noValidate>
       <FormMessage state={state} />
       <p className="text-sm text-muted">
-        Online bookings must start and end within these hours (every day). The defaults, 7 AM – 10 PM, still need to be confirmed with the facility. Changing them doesn&apos;t affect
-        existing bookings.
+        Online bookings must start and end within these hours (every day), so they also cap how many consecutive slots one booking can have. The default is 6 AM – 12 AM (midnight): the
+        last one-slot booking is 11 PM – 12 AM and a three-slot booking starts by 9 PM. Changing them doesn&apos;t affect existing bookings.
       </p>
       <div className="grid gap-3 sm:max-w-md sm:grid-cols-2">
         <Field id="hours-open" label="First slot starts" error={fieldError(state, "openMinute")}>
@@ -236,7 +215,7 @@ export function BookingHoursForm({ hours }: { hours: BookingHours }) {
           <Select id="hours-close" name="closeMinute" defaultValue={String(hours.closeMinute)}>
             {marks.slice(1).map((m) => (
               <option key={m} value={m}>
-                {m === 24 * 60 ? "Midnight" : formatHour(m)}
+                {hourLabel(m)}
               </option>
             ))}
           </Select>

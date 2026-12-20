@@ -6,7 +6,10 @@
  * courts are one "Pickleball" row, as on the facility's rate card — while courts with their
  * own prices get their own row ("Badminton · Court 1 – Green Mat (5 mm)").
  */
+import { priceForSlots } from "@/lib/booking/engine";
 import { SPORT_SLUGS } from "@/lib/booking/rules";
+import type { CourtStatusValue } from "@/lib/court-status";
+import { formatMoney } from "@/lib/format";
 
 export const MONTHLY_TERMS = [
   { key: "monthlyPrice1m", months: 1, label: "1 Month" },
@@ -18,9 +21,10 @@ export const MONTHLY_TERMS = [
 export type MonthlyKey = (typeof MONTHLY_TERMS)[number]["key"];
 export type MonthlyPrices = Record<MonthlyKey, number | null>;
 
+/** Hourly columns on the rate card: every hour costs the same, so 2 hours is twice the hourly rate. */
 export const HOURLY_TERMS = [
-  { key: "price1h", minutes: 60, label: "1 Hour" },
-  { key: "price2h", minutes: 120, label: "2 Hours" },
+  { slots: 1, label: "1 Hour" },
+  { slots: 2, label: "2 Hours" },
 ] as const;
 
 export type RateCardCourt = {
@@ -28,10 +32,10 @@ export type RateCardCourt = {
   slug: string;
   name: string;
   surface: string | null;
-  status: "ACTIVE" | "MAINTENANCE" | "INACTIVE";
+  status: CourtStatusValue;
   sport: { slug: string; name: string };
+  /** Hourly rate (paise): each hour costs this. */
   price1h: number;
-  price2h: number;
   monthly: MonthlyPrices;
 };
 
@@ -43,9 +47,9 @@ export type TariffRow = {
   /** "Court 1" when a sport's courts are priced differently, else null (the row is the sport). */
   courtLabel: string | null;
   surface: string | null;
-  courts: { id: string; slug: string; name: string; bookable: boolean }[];
+  courts: { id: string; slug: string; name: string; bookable: boolean; comingSoon: boolean }[];
+  /** Hourly rate (paise): each hour costs this. */
   price1h: number;
-  price2h: number;
   monthly: MonthlyPrices;
 };
 
@@ -61,7 +65,7 @@ export function courtDisplayName(court: { name: string; surface: string | null }
 }
 
 function signature(c: RateCardCourt) {
-  return JSON.stringify([c.price1h, c.price2h, c.monthly.monthlyPrice1m, c.monthly.monthlyPrice3m, c.monthly.monthlyPrice6m, c.monthly.monthlyPrice12m, c.surface ?? ""]);
+  return JSON.stringify([c.price1h, c.monthly.monthlyPrice1m, c.monthly.monthlyPrice3m, c.monthly.monthlyPrice6m, c.monthly.monthlyPrice12m, c.surface ?? ""]);
 }
 
 function sportRank(slug: string) {
@@ -87,9 +91,8 @@ export function tariffRows(courts: RateCardCourt[]): TariffRow[] {
         sportName: first.sport.name,
         courtLabel: split ? group.map((c) => shortCourtName(c.name, c.sport.name)).join(" & ") : null,
         surface: first.surface,
-        courts: group.map((c) => ({ id: c.id, slug: c.slug, name: c.name, bookable: c.status === "ACTIVE" })),
+        courts: group.map((c) => ({ id: c.id, slug: c.slug, name: c.name, bookable: c.status === "ACTIVE", comingSoon: c.status === "COMING_SOON" })),
         price1h: first.price1h,
-        price2h: first.price2h,
         monthly: { ...first.monthly },
       });
     }
@@ -101,7 +104,7 @@ export function tariffRows(courts: RateCardCourt[]): TariffRow[] {
 export function lowestHourlyBySport(courts: Pick<RateCardCourt, "status" | "sport" | "price1h">[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const c of courts) {
-    if (c.status === "INACTIVE") continue;
+    if (c.status !== "ACTIVE" && c.status !== "MAINTENANCE") continue;
     out[c.sport.slug] = Math.min(out[c.sport.slug] ?? Number.POSITIVE_INFINITY, c.price1h);
   }
   return out;
@@ -133,4 +136,21 @@ export function monthlySavings(monthly: MonthlyPrices): MonthlySavings {
     out[term.key] = saving > 0 ? saving : null;
   }
   return out;
+}
+
+/** Price of `slots` hours on a rate-card row (the hourly rate × hours). */
+export function rowPrice(row: Pick<TariffRow, "price1h">, slots: number): number {
+  return priceForSlots(row, slots);
+}
+
+/**
+ * "₹500/hour" (1 hour) or "₹500/hour × 3 hours" — the rate a booking of `slots` hours is charged
+ * at, from its base amount; "Package price for 3 hours" for an older booking whose amount isn't a
+ * whole per-hour rate (bookings made under the earlier package prices).
+ */
+export function hourlyPricingLabel(subtotal: number, slots: number): string {
+  if (!Number.isInteger(slots) || slots < 1) return "";
+  if (subtotal % slots !== 0) return `Package price for ${slots} hours`;
+  const rate = formatMoney(subtotal / slots);
+  return slots === 1 ? `${rate}/hour` : `${rate}/hour × ${slots} hours`;
 }

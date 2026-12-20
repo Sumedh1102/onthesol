@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, count, desc, eq, gt, gte, ilike, inArray, isNull, lte, or, sql, sum, type SQL } from "drizzle-orm";
+import { aliasedTable, and, asc, count, desc, eq, gt, gte, ilike, inArray, isNull, lte, or, sql, sum, type SQL } from "drizzle-orm";
 import { db } from "@/server/db";
-import { auditLogs, bookingEvents, bookings, courtBlocks, courts, payments, sports, users, type BookingStatus, type PaymentStatus } from "@/server/db/schema";
+import { auditLogs, bookingEvents, bookings, cashRefunds, courtBlocks, courts, payments, sports, users, type BookingStatus, type PaymentStatus } from "@/server/db/schema";
 import { hourMarks } from "@/lib/booking/rules";
 import { AUDIT_ACTIONS, AUDIT_MODULES } from "@/lib/audit";
 import { addDays, DEFAULT_TIMEZONE, isValidISODate, nowMinutesInTz, rangesOverlap } from "@/lib/time";
@@ -137,6 +137,7 @@ export async function getScheduleForDate(date: string, courtId?: string) {
       bookingCount: dayBookings.filter((b) => b.courtId === court.id && (b.status === "PAID" || b.status === "CONFIRMED")).length,
       cells: hours.map<ScheduleCell>((h) => {
         if (court.status === "MAINTENANCE") return { kind: "block", type: "MAINTENANCE", reason: "Court in maintenance" };
+        if (court.status === "COMING_SOON") return { kind: "block", type: "BLOCKED", reason: "Coming soon — not bookable yet" };
         const block = dayBlocks.find((b) => b.courtId === court.id && (b.startMinute === null || b.endMinute === null || rangesOverlap(h, h + 60, b.startMinute, b.endMinute)));
         if (block) return { kind: "block", type: block.type, reason: block.reason };
         const b = dayBookings.find((x) => x.courtId === court.id && rangesOverlap(h, h + 60, x.startMinute, x.endMinute));
@@ -156,7 +157,7 @@ export type BookingFilters = {
   /** confirmed | pending | cancelled | expired | active (confirmed or pending) */
   status?: string;
   sport?: string;
-  /** hourly | monthly | monthly-1 | monthly-3 */
+  /** hourly | monthly | monthly-1 | monthly-3 | monthly-6 | monthly-12 */
   type?: string;
   /** Bookings playing on or after `from` / on or before `to` (a monthly rental counts for its whole period). */
   from?: string;
@@ -196,7 +197,7 @@ export async function listBookings(f: BookingFilters) {
   if (f.sport) conds.push(eq(sports.slug, f.sport));
   if (f.type === "hourly") conds.push(eq(bookings.kind, "HOURLY"));
   else if (f.type === "monthly") conds.push(eq(bookings.kind, "MONTHLY"));
-  else if (f.type === "monthly-1" || f.type === "monthly-3") conds.push(and(eq(bookings.kind, "MONTHLY"), eq(bookings.planMonths, Number(f.type.slice(-1)))));
+  else if (/^monthly-(1|3|6|12)$/.test(f.type ?? "")) conds.push(and(eq(bookings.kind, "MONTHLY"), eq(bookings.planMonths, Number(f.type!.slice("monthly-".length)))));
   if (f.from) conds.push(gte(bookings.endDate, f.from));
   if (f.to) conds.push(lte(bookings.date, f.to));
   if (f.current) conds.push(gte(bookings.endDate, f.current));
@@ -219,6 +220,8 @@ export async function listBookings(f: BookingFilters) {
         endMinute: bookings.endMinute,
         status: bookings.status,
         total: bookings.total,
+        discount: bookings.discount,
+        offerName: bookings.offerName,
         holdExpiresAt: bookings.holdExpiresAt,
         createdAt: bookings.createdAt,
         court: courts.name,
@@ -268,7 +271,18 @@ export async function getBookingDetail(code: string) {
       .where(eq(bookingEvents.bookingId, row.booking.id))
       .orderBy(asc(bookingEvents.createdAt)),
   ]);
-  return { ...row, payments: paymentRows, events };
+  const recordedBy = aliasedTable(users, "recorded_by");
+  const completedBy = aliasedTable(users, "completed_by");
+  const [cash] = await db
+    .select({ refund: cashRefunds, recordedBy: recordedBy.name, completedBy: completedBy.name })
+    .from(cashRefunds)
+    .leftJoin(recordedBy, eq(recordedBy.id, cashRefunds.recordedById))
+    .leftJoin(completedBy, eq(completedBy.id, cashRefunds.completedById))
+    .where(eq(cashRefunds.bookingId, row.booking.id))
+    .limit(1);
+  // Who cancelled it: the actor of the (first) CANCELLED event.
+  const cancelledBy = events.find((e) => e.status === "CANCELLED")?.actor ?? null;
+  return { ...row, payments: paymentRows, events, cashRefund: cash ?? null, cancelledBy };
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
