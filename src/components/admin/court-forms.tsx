@@ -6,6 +6,7 @@ import { Button, Spinner } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { createBlockAction, deleteBlockAction, updateBookingHoursAction, updateCourtAction } from "@/server/actions/admin";
 import { priceForSlots } from "@/lib/booking/engine";
+import { MAX_SLOTS } from "@/lib/booking/rules";
 import type { BookingHours } from "@/lib/booking/rules";
 import { formatHour, formatMoney } from "@/lib/format";
 
@@ -144,11 +145,13 @@ export function CourtSettingsForm({ court, upcoming, sportName }: { court: Court
   const n1 = Number(p1);
   const n2 = Number(p2);
   const saving = Number.isFinite(n1) && Number.isFinite(n2) && n1 > 0 && n2 > 0 ? n1 * 2 - n2 : 0;
-  // Live preview of what 1…6 slots cost with the prices as typed (the same calculation the booking engine uses).
+  // Live preview of what 1…6 slots cost with the prices as typed (the same calculation the booking engine uses):
+  // every configured package plus the next slot count, never past MAX_SLOTS (a full 24-slot rate
+  // card, like Badminton Court 1's, used to ask for 25 slots and crash the page).
   const typed = [n1, n2, ...longer.map((v) => Number(v.replace(/[,\s₹]/g, "")))];
   const previewOk = typed.every((n) => Number.isInteger(n) && n > 0) && longer.every((v) => v.trim() !== "");
   const preview = previewOk
-    ? Array.from({ length: Math.max(6, typed.length + 1) }, (_, i) => ({
+    ? Array.from({ length: Math.min(MAX_SLOTS, Math.max(6, typed.length + 1)) }, (_, i) => ({
         slots: i + 1,
         price: priceForSlots({ price1h: n1 * 100, price2h: n2 * 100, longerPrices: typed.slice(2).map((n) => n * 100) }, i + 1),
         configured: i < typed.length,

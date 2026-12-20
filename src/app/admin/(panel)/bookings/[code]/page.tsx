@@ -62,7 +62,7 @@ export default async function AdminBookingPage({ params, searchParams }: PagePro
           ["Slots", bookingSlotsLabel(b)!],
           ["Duration", formatDuration(b.endMinute - b.startMinute)],
         ]) as [string, string][]),
-    ...bookingPriceRows(b, { total: "Amount charged" }),
+    ...bookingPriceRows(b, { total: "Amount charged", detailed: true }),
     ["Source", b.source === "ONLINE" ? "Online" : b.source === "WALK_IN" ? "Walk-in" : "Admin"],
     ["Created", formatDateTime(b.createdAt)],
     ["Confirmed", b.confirmedAt ? formatDateTime(b.confirmedAt) : "—"],

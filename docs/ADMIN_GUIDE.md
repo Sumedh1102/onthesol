@@ -10,11 +10,11 @@
 | --- | :---: | :---: |
 | Overview, bookings, payments (view) | ✅ | ✅ |
 | Cancel a booking without a refund | ✅ | ✅ |
-| Block / unblock courts | ✅ | ✅ |
 | Change own password | ✅ | ✅ |
 | Refund a payment | ✅ | — |
-| Change prices, court status, booking hours | ✅ | — |
+| Courts: schedules, blocks, prices, status, booking hours | ✅ | — |
 | Offers & Discounts | ✅ | — |
+| Media Gallery | ✅ | — |
 | Staff Management, Activity Log | ✅ | — |
 
 These rules are checked by the server, not just hidden in the menu.
@@ -39,7 +39,7 @@ The **Overview** page is built from live data:
 1. **Number cards**: today's bookings, upcoming hourly bookings, monthly rentals, confirmed bookings in the last 30 days, **pending payments** (slots held by customers who are paying right now), cancellations and the amount collected (refunds excluded).
 2. **Needs attention**: things such as unavailable or coming-soon courts.
 3. **Monthly rentals**, **Today on court** (every court hour by hour) and **Latest bookings**.
-4. **Left menu**: Overview, Bookings, Courts, Offers & Discounts, Payments, Staff Management, Activity Log, Account.
+4. **Left menu**: Overview, Bookings, Courts, Offers & Discounts, Media Gallery, Payments, Staff Management, Activity Log, Account (supervisors see Overview, Bookings, Payments and Account).
 
 A blue **Razorpay test mode** note appears while test keys are in use; no real money is collected then.
 
@@ -157,11 +157,21 @@ The block appears under **Current & upcoming blocks** and on the schedule. Click
 
 ## Step 12 — Offers & Discounts (administrators)
 
-An offer gives a percentage off **hourly bookings of 2 or more hours** whose booking date falls within its dates. It applies automatically; the customer sees the original price, the discount and the final amount before paying, and Razorpay charges the discounted amount. Offers never stack — if several apply, the customer gets the highest. Monthly plans are never discounted.
+An offer gives a **percentage** or a **fixed amount (₹)** off **hourly bookings of 2 or more hours** whose booking date falls within its dates. The discount comes off the **2nd hour onwards only** — the first hour is always full price, and a 1-hour booking never gets an offer. A fixed amount comes off once per booking. It applies automatically; the customer sees the original price, the discount and the final amount before paying, and Razorpay charges the discounted amount. Offers never stack — if several apply, the customer gets the one that saves them the most. Monthly plans are never discounted. Live offers also scroll in the offers bar above the website's menu.
+
+Example, Badminton Court 1 (₹500 first hour, ₹400 second, ₹450 each after):
+
+| Hours | Normal | 50% off | ₹100 off |
+| ---: | ---: | ---: | ---: |
+| 1 | ₹500 | ₹500 (no offer) | ₹500 (no offer) |
+| 2 | ₹900 | ₹700 | ₹800 |
+| 3 | ₹1,350 | ₹925 | ₹1,250 |
+| 4 | ₹1,800 | ₹1,150 | ₹1,700 |
 
 Click **Create New Offer**, then enter:
 
-- **Offer name** (shown to customers), **Discount percentage** (above 0 and up to 90%)
+- **Offer name** (shown to customers)
+- **Discount type**: *Percentage* (above 0 and up to 90%) or *Fixed amount* (₹1 to ₹50,000); the form shows what Badminton Court 1 would cost for 1–4 hours
 - **Valid from / Valid until** (booking dates, India time)
 - **Offer applicability**: all sports, one sport or one court
 - **Status**: Active or Inactive
@@ -173,6 +183,16 @@ Click **Create Offer**.
 The list shows each offer as **Scheduled**, **Active**, **Expired** or **Inactive**, with how many bookings used it. Use **Edit**, **Deactivate**, **Archive** or **Delete** (offers already used by bookings can be archived but not deleted).
 
 ![Offers](admin-guide-images/a12-offers.png)
+
+### Media Gallery (administrators)
+
+**Media Gallery** puts photos and videos on the website's Gallery (home page and `/gallery`).
+
+1. Drop photos (JPG, PNG, WebP, AVIF, up to 15 MB) or videos (MP4, WebM, up to 200 MB) on the upload area — up to 20 at a time.
+2. Add a **caption** (optional) and **alt text** (what the photo shows, read out by screen readers) to each, then click **Upload**. Leave *Publish on the website straight away* ticked to show them at once.
+3. In the **Library**: **Publish / Unpublish**, **Edit** the caption and alt text, move items **up / down** to change the order on the website, or **Delete** (removes the file for good).
+
+The Gallery link appears in the website menu once at least one item is published.
 
 ---
 

@@ -1,6 +1,6 @@
 /** Human descriptions of when a booking takes place, for hourly bookings and monthly rentals alike. */
 import { formatDate, formatMoney, formatPeriod, formatTimeRange } from "@/lib/format";
-import { formatPercent } from "@/lib/offers";
+import { formatPercent, offerSnapshotLabel, type DiscountType } from "@/lib/offers";
 
 export type BookingWhen = { kind?: "HOURLY" | "MONTHLY" | string; date: string; endDate?: string | null; planMonths?: number | null; startMinute: number; endMinute: number };
 
@@ -36,18 +36,36 @@ export function bookingSlotsLabel(b: Pick<BookingWhen, "kind" | "startMinute" | 
   return `${slots} ${slots === 1 ? "slot" : "slots"} (${slots} ${slots === 1 ? "hour" : "hours"})`;
 }
 
-export type BookingAmounts = { subtotal: number; discount: number; total: number; offerName?: string | null; offerDiscountBps?: number | null };
+export type BookingAmounts = {
+  subtotal: number;
+  discount: number;
+  total: number;
+  offerName?: string | null;
+  offerDiscountType?: DiscountType | null;
+  offerDiscountBps?: number | null;
+  offerAmountOff?: number | null;
+};
 
 /**
  * The stored price breakdown of a booking: base amount, the offer discount (when there was one)
  * and the amount charged. Older bookings without a discount show just the amount.
  */
-export function bookingPriceRows(b: BookingAmounts, labels: { total?: string } = {}): [string, string][] {
-  if (!b.discount) return [[labels.total ?? "Amount", formatMoney(b.total)]];
-  const offer = b.offerName ? `${b.offerName}${b.offerDiscountBps ? ` (${formatPercent(b.offerDiscountBps)} OFF)` : ""}` : "Discount";
+export function bookingPriceRows(b: BookingAmounts, labels: { total?: string; detailed?: boolean } = {}): [string, string][] {
+  if (!b.discount) return labels.detailed ? [["Base amount", formatMoney(b.subtotal)], ["Discount", "None"], [labels.total ?? "Amount", formatMoney(b.total)]] : [[labels.total ?? "Amount", formatMoney(b.total)]];
+  const offer = offerSnapshotLabel(b);
+  const type = b.offerDiscountType ?? (b.offerDiscountBps ? "PERCENT" : null);
+  // Admin view: the offer's type and value as well (the discount itself only covers the hours after the first).
+  const terms: [string, string][] =
+    labels.detailed && type
+      ? [
+          ["Discount type", type === "FIXED" ? "Fixed amount (once per booking)" : "Percentage"],
+          ["Discount value", type === "FIXED" ? formatMoney(b.offerAmountOff ?? 0) : formatPercent(b.offerDiscountBps ?? 0)],
+        ]
+      : [];
   return [
     ["Base amount", formatMoney(b.subtotal)],
-    [offer, `−${formatMoney(b.discount)}`],
+    ...terms,
+    [labels.detailed ? `Discount · ${offer}` : offer, `−${formatMoney(b.discount)}`],
     [labels.total ?? "Final amount", formatMoney(b.total)],
   ];
 }

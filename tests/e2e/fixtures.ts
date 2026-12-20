@@ -53,6 +53,10 @@ export const test = base.extend<{ consoleErrors: string[] }>({
   page: async ({ page }, use) => {
     await page.route("https://checkout.razorpay.com/v1/checkout.js", (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_CHECKOUT_JS }));
     await page.exposeFunction("__fakePay", (orderId: string, status: "captured" | "failed") => fakePay(E2E.fakeRazorpay, orderId, status));
+    // The first-visit launch poster (tested on its own in site.spec.ts) would cover the page.
+    await page.addLocatorHandler(page.getByTestId("promo-poster"), async (dialog) => {
+      await dialog.getByRole("button", { name: "Close offer poster" }).click();
+    });
     await use(page);
   },
 });

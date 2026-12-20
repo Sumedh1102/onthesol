@@ -127,6 +127,7 @@ payment that arrives after its slot was released and taken by someone else.
    | `RESEND_API_KEY`, `EMAIL_FROM` | recommended: receipt + owner notification emails (see Email below) |
    | `BOOKING_NOTIFICATION_EMAIL` | `onthesol74@gmail.com` (the default when unset) |
    | `NEXT_PUBLIC_SITE_URL` | once you add a custom domain, e.g. `https://courts.example.com` |
+   | `BLOB_READ_WRITE_TOKEN` | set automatically when you connect a Blob store (see Media gallery below) |
 
 4. **Deploy.** The build log shows `✅ Database schema is up to date` and what was set up.
 5. **Custom domain.** Add it under Project → Domains, set `NEXT_PUBLIC_SITE_URL` and redeploy.
@@ -223,6 +224,36 @@ up to 8 times, at least 10 minutes apart, without re-sending the other one. Staf
 deliveries on the admin booking page (*Emails*) and can retry a failed one there. Customers can also
 download the same receipt from their booking page (signed link). The receipt number is the
 payment's `receipt_number`, so retries never create a new one.
+
+## Media gallery (Vercel Blob)
+
+Admin → *Media Gallery* uploads photos (JPG, PNG, WebP, AVIF up to 15 MB) and videos (MP4, WebM
+up to 200 MB) to **Vercel Blob**; Vercel's own filesystem is temporary, so nothing is stored there.
+
+1. Vercel → your project → **Storage** → **Create Database** → **Blob**, access **Public**, and
+   connect it to the project for Production, Preview and Development. This adds
+   `BLOB_READ_WRITE_TOKEN` to the project's environment variables.
+2. Redeploy. The Media Gallery page then shows the upload area instead of "storage not configured".
+3. Docker or another host: create the store in Vercel the same way and copy its
+   `BLOB_READ_WRITE_TOKEN` into that host's environment.
+
+How it is secured: the browser asks `POST /admin/media/upload` for a short-lived upload token; that
+route requires a signed-in **administrator** (`media.manage`), a same-origin request, an allowed
+content type and a `gallery/…` path, and the token itself limits the type, size (15/200 MB), path
+and lifetime (30 minutes). After the upload the server checks the stored file with Blob (`head`)
+before it records it in `media_items`; anything that doesn't match is deleted. New items are
+published straight away unless the box is unticked; deleting an item removes the file from Blob.
+The CSP (`next.config.ts`) allows `*.public.blob.vercel-storage.com` for images and video.
+
+## Offers
+
+Offers (Admin → *Offers & Discounts*) are a percentage (up to 90%) or a fixed amount (₹1–₹50,000)
+off hourly bookings of 2 or more hours, applied to the 2nd hour onwards only. Migration
+`0011_offer_fixed_discounts.sql` adds the discount type to offers and bookings and marks every
+existing offer and offer booking as PERCENT, so earlier offers keep working unchanged. The website
+launch poster advertises "50% off from the 2nd hour": create a matching 50% offer (all sports, the
+dates of the campaign) so customers are charged what it promises; the offers bar above the
+navigation then shows it automatically.
 
 ## Operations
 

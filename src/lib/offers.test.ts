@@ -1,10 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { bestOffer, discountAmount, offerForSlots, formatPercent, offerApplies, offerStatus, parsePercent, quotePrice, type OfferRule } from "./offers";
+import { priceForSlots } from "./booking/engine";
+import {
+  applicableOffers,
+  eligibleAmount,
+  formatPercent,
+  offerApplies,
+  offerDiscount,
+  offerForSlots,
+  offerSnapshotLabel,
+  offerStatus,
+  offerValueLabel,
+  parsePercent,
+  parseRupees,
+  quoteBooking,
+  type OfferRule,
+  type OfferSummary,
+} from "./offers";
 
 const offer = (o: Partial<OfferRule> = {}): OfferRule => ({
   id: o.id ?? "o1",
   name: o.name ?? "Summer Special",
+  discountType: "PERCENT",
   discountBps: 2000,
+  amountOff: null,
   validFrom: "2026-12-15",
   validUntil: "2026-12-31",
   scope: "ALL",
@@ -14,26 +32,104 @@ const offer = (o: Partial<OfferRule> = {}): OfferRule => ({
   archivedAt: null,
   ...o,
 });
+const pct = (bps: number, id = `p${bps}`): OfferSummary => ({ id, name: `${bps / 100}% off`, discountType: "PERCENT", discountBps: bps, amountOff: null });
+const fixed = (rupees: number, id = `f${rupees}`): OfferSummary => ({ id, name: `₹${rupees} off`, discountType: "FIXED", discountBps: null, amountOff: rupees * 100 });
 const target = { date: "2026-12-20", sportId: "badminton", courtId: "court-1" };
+
+// The confirmed rate card: first hour ₹500, second hour ₹400, every hour after ₹450.
+const court = { price1h: 50_000, price2h: 90_000, longerPrices: Array.from({ length: 22 }, (_, i) => 90_000 + 45_000 * (i + 1)) };
+const quote = (hours: number, offers: OfferSummary[]) => quoteBooking({ subtotal: priceForSlots(court, hours), firstHourPrice: court.price1h, slots: hours }, offers);
+const rupees = (paise: number) => paise / 100;
+
+describe("rate card", () => {
+  it("₹500 + ₹400 + ₹450 + ₹450", () => {
+    expect([1, 2, 3, 4].map((h) => rupees(priceForSlots(court, h)))).toEqual([500, 900, 1350, 1800]);
+  });
+});
+
+describe("percentage discounts apply only from the 2nd hour onwards", () => {
+  it("1 hour never gets an offer, with or without one active", () => {
+    expect(quote(1, [])).toMatchObject({ subtotal: 50_000, discount: 0, total: 50_000, offer: null });
+    expect(quote(1, [pct(5000), fixed(500)])).toMatchObject({ subtotal: 50_000, discount: 0, total: 50_000, offer: null });
+  });
+
+  it("50% off: 2 h ₹700, 3 h ₹925, 4 h ₹1,150", () => {
+    expect(rupees(quote(2, [pct(5000)]).total)).toBe(700);
+    expect(rupees(quote(3, [pct(5000)]).total)).toBe(925);
+    expect(rupees(quote(4, [pct(5000)]).total)).toBe(1150);
+    expect(quote(3, [pct(5000)])).toMatchObject({ subtotal: 135_000, discount: 42_500, total: 92_500, offer: { discountType: "PERCENT", discountBps: 5000, amountOff: null } });
+  });
+
+  it("rounds to the nearest paisa", () => {
+    expect(offerDiscount(pct(1250), 90_000, 50_000)).toBe(5_000); // 12.5% of ₹400
+    expect(offerDiscount(pct(333), 90_000, 50_000)).toBe(1_332); // 3.33% of ₹400 = ₹13.32
+  });
+});
+
+describe("fixed-amount discounts: once per booking, from the 2nd hour onwards", () => {
+  it("₹100 off: 2 h ₹800, 3 h ₹1,250, 4 h ₹1,700", () => {
+    expect([2, 3, 4].map((h) => rupees(quote(h, [fixed(100)]).total))).toEqual([800, 1250, 1700]);
+  });
+
+  it("₹200 off: 2 h ₹700, 3 h ₹1,150, 4 h ₹1,600", () => {
+    expect([2, 3, 4].map((h) => rupees(quote(h, [fixed(200)]).total))).toEqual([700, 1150, 1600]);
+  });
+
+  it("₹500 off never exceeds the hours after the first: 2 h only loses ₹400", () => {
+    expect(quote(2, [fixed(500)])).toMatchObject({ discount: 40_000, total: 50_000 });
+    expect([3, 4].map((h) => rupees(quote(h, [fixed(500)]).total))).toEqual([850, 1300]);
+  });
+
+  it("always leaves at least ₹1 to pay and never touches the first hour", () => {
+    expect(offerDiscount(fixed(50_000), 200, 100)).toBe(100);
+    expect(offerDiscount(fixed(100), 150, 100)).toBe(50);
+    expect(offerDiscount(fixed(100), 100, 100)).toBe(0);
+    expect(eligibleAmount(50_000, 50_000)).toBe(0);
+  });
+});
+
+describe("one offer per booking: the biggest actual saving", () => {
+  it("compares percentage and fixed offers on the booking itself", () => {
+    const both = [pct(5000), fixed(300)];
+    expect(quote(2, both).offer?.id).toBe("f300"); // ₹300 > 50% of ₹400
+    expect(quote(3, both).offer?.id).toBe("p5000"); // 50% of ₹850 = ₹425 > ₹300
+    expect(quote(3, both).discount).toBe(42_500); // never stacked
+  });
+
+  it("keeps the narrowest scope on a tie", () => {
+    const offers = applicableOffers([offer({ id: "x", discountBps: 2500 }), offer({ id: "y", name: "Court deal", discountBps: 2500, scope: "COURT", courtId: "court-1" })], target);
+    expect(offers.map((o) => o.id)).toEqual(["y", "x"]);
+    expect(quote(2, offers).offer?.id).toBe("y");
+  });
+
+  it("filters by sport and court", () => {
+    const offers = [
+      offer({ id: "a", discountBps: 1000 }),
+      offer({ id: "b", discountBps: 2500, scope: "SPORT", sportId: "badminton" }),
+      offer({ id: "c", discountBps: 4000, scope: "COURT", courtId: "court-2" }),
+      offer({ id: "d", discountType: "FIXED", discountBps: null, amountOff: 20_000, scope: "SPORT", sportId: "pickleball" }),
+    ];
+    expect(applicableOffers(offers, target).map((o) => o.id).sort()).toEqual(["a", "b"]);
+    expect(quote(3, applicableOffers(offers, target)).offer?.id).toBe("b");
+    expect(applicableOffers(offers, { ...target, sportId: "pickleball", courtId: "court-2" }).map((o) => o.id).sort()).toEqual(["a", "c", "d"]);
+  });
+});
 
 describe("offer validity — by booking date (Asia/Kolkata calendar dates)", () => {
   it("applies only from its first day through its last day, inclusive", () => {
-    expect(offerApplies(offer(), { ...target, date: "2026-12-14" })).toBe(false); // before it starts
+    expect(offerApplies(offer(), { ...target, date: "2026-12-14" })).toBe(false);
     expect(offerApplies(offer(), { ...target, date: "2026-12-15" })).toBe(true);
     expect(offerApplies(offer(), { ...target, date: "2026-12-31" })).toBe(true);
-    expect(offerApplies(offer(), { ...target, date: "2027-01-01" })).toBe(false); // after it ends
+    expect(offerApplies(offer(), { ...target, date: "2027-01-01" })).toBe(false);
   });
 
-  it("inactive and archived offers never apply", () => {
+  it("inactive, archived and invalid offers never apply — fixed ones included", () => {
     expect(offerApplies(offer({ isActive: false }), target)).toBe(false);
     expect(offerApplies(offer({ archivedAt: new Date() }), target)).toBe(false);
-  });
-
-  it("respects sport and court applicability", () => {
-    expect(offerApplies(offer({ scope: "SPORT", sportId: "badminton" }), target)).toBe(true);
-    expect(offerApplies(offer({ scope: "SPORT", sportId: "pickleball" }), target)).toBe(false);
-    expect(offerApplies(offer({ scope: "COURT", courtId: "court-1" }), target)).toBe(true);
-    expect(offerApplies(offer({ scope: "COURT", courtId: "court-2" }), target)).toBe(false);
+    expect(offerApplies(offer({ discountType: "FIXED", discountBps: null, amountOff: 10_000, isActive: false }), target)).toBe(false);
+    expect(offerApplies(offer({ discountType: "FIXED", discountBps: null, amountOff: 10_000 }), target)).toBe(true);
+    expect(offerApplies(offer({ discountType: "FIXED", discountBps: null, amountOff: 50 }), target)).toBe(false);
+    expect(offerApplies(offer({ discountBps: 9500 }), target)).toBe(false);
   });
 
   it("reports status relative to today", () => {
@@ -43,58 +139,15 @@ describe("offer validity — by booking date (Asia/Kolkata calendar dates)", () 
     expect(offerStatus(offer({ isActive: false }), "2026-12-20")).toBe("INACTIVE");
     expect(offerStatus(offer({ archivedAt: "2026-12-01T00:00:00Z" }), "2026-12-20")).toBe("ARCHIVED");
   });
-});
 
-describe("one offer per booking: the highest discount", () => {
-  it("picks the highest eligible discount and never stacks", () => {
-    const offers = [
-      offer({ id: "a", name: "Summer Special", discountBps: 2000 }),
-      offer({ id: "b", name: "Badminton Week", discountBps: 2500, scope: "SPORT", sportId: "badminton" }),
-      offer({ id: "c", name: "Court 2 Promo", discountBps: 4000, scope: "COURT", courtId: "court-2" }),
-      offer({ id: "d", name: "Old", discountBps: 5000, validUntil: "2026-12-16" }),
-    ];
-    expect(bestOffer(offers, target)?.id).toBe("b");
-    expect(bestOffer(offers, { ...target, sportId: "pickleball", courtId: "court-9" })?.id).toBe("a");
-    expect(bestOffer(offers, { ...target, date: "2026-12-16" })?.id).toBe("d");
-    expect(bestOffer(offers, { ...target, date: "2027-02-01" })).toBeNull();
-    const q = quotePrice(145_000, bestOffer(offers, target));
-    expect(q.discount).toBe(Math.round(145_000 * 0.25)); // 25% only — not 20% + 25%
-  });
-
-  it("breaks ties deterministically (narrower scope first)", () => {
-    const offers = [offer({ id: "x", discountBps: 1500 }), offer({ id: "y", discountBps: 1500, scope: "COURT", courtId: "court-1", name: "Court deal" })];
-    expect(bestOffer(offers, target)?.id).toBe("y");
-  });
-});
-
-describe("discount maths", () => {
-  it("3 slots ₹1,450 with 20% off: −₹290, ₹1,160 payable", () => {
-    expect(quotePrice(145_000, offer())).toEqual({ subtotal: 145_000, discount: 29_000, total: 116_000, offer: { id: "o1", name: "Summer Special", discountBps: 2000 } });
-  });
-
-  it("needs 2 or more slots booked together: a 1-hour slot gets no offer", () => {
+  it("needs 2 or more slots booked together", () => {
     expect(offerForSlots(offer(), 1)).toBeNull();
     expect(offerForSlots(offer(), 2)?.id).toBe("o1");
-    expect(quotePrice(50_000, offerForSlots(offer(), 1))).toEqual({ subtotal: 50_000, discount: 0, total: 50_000, offer: null });
-    expect(quotePrice(90_000, offerForSlots(offer(), 2)).discount).toBe(18_000);
-  });
-
-  it("handles different percentages and rounds to the nearest paisa", () => {
-    expect(discountAmount(50_000, 500)).toBe(2_500); // 5%
-    expect(discountAmount(90_000, 1000)).toBe(9_000); // 10%
-    expect(discountAmount(70_000, 1250)).toBe(8_750); // 12.5%
-    expect(discountAmount(33_333, 1500)).toBe(5_000); // 4999.95 → 5000
-  });
-
-  it("never leaves less than ₹1 to pay and ignores out-of-range discounts", () => {
-    expect(discountAmount(100, 5000)).toBe(0);
-    expect(discountAmount(150, 9000)).toBe(50);
-    expect(quotePrice(50_000, null)).toEqual({ subtotal: 50_000, discount: 0, total: 50_000, offer: null });
   });
 });
 
-describe("percent parsing and formatting", () => {
-  it("accepts 0.01–90 with up to two decimals", () => {
+describe("parsing and labels", () => {
+  it("accepts percentages of 0.01–90 with up to two decimals", () => {
     expect(parsePercent("20")).toBe(2000);
     expect(parsePercent("12.5")).toBe(1250);
     expect(parsePercent("7.25%")).toBe(725);
@@ -102,7 +155,22 @@ describe("percent parsing and formatting", () => {
     for (const bad of ["0", "0.00", "-5", "91", "100", "abc", "12.345", ""]) expect(parsePercent(bad)).toBeNull();
   });
 
-  it("formats basis points", () => {
+  it("accepts fixed amounts of ₹1–₹50,000", () => {
+    expect(parseRupees("100")).toBe(10_000);
+    expect(parseRupees("₹250")).toBe(25_000);
+    expect(parseRupees("1,000")).toBe(100_000);
+    expect(parseRupees("99.5")).toBe(9_950);
+    expect(parseRupees("50000")).toBe(5_000_000);
+    for (const bad of ["0", "0.50", "-5", "50001", "abc", "1.234", ""]) expect(parseRupees(bad)).toBeNull();
+  });
+
+  it("formats values and booking snapshots", () => {
     expect([2000, 1250, 725, 5].map(formatPercent)).toEqual(["20%", "12.5%", "7.25%", "0.05%"]);
+    expect(offerValueLabel(pct(5000))).toBe("50% OFF");
+    expect(offerValueLabel(fixed(200))).toBe("₹200 OFF");
+    expect(offerSnapshotLabel({ offerName: "Launch", offerDiscountType: "FIXED", offerAmountOff: 10_000 })).toBe("Launch (₹100 OFF)");
+    // Bookings from before fixed offers: a percentage snapshot without a type.
+    expect(offerSnapshotLabel({ offerName: "Winter", offerDiscountBps: 2000 })).toBe("Winter (20% OFF)");
+    expect(offerSnapshotLabel({ offerName: null })).toBe("Discount");
   });
 });

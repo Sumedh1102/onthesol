@@ -16,19 +16,20 @@ const SUPERVISOR_PERMISSIONS = [
   "dashboard.view",
   "bookings.view",
   "bookings.cancel", // without a refund
-  "courts.view",
-  "courts.block",
   "payments.view", // read-only
   "account.password",
 ] as const;
 
 const ADMIN_ONLY_PERMISSIONS = [
   "bookings.refund",
+  "courts.view", // the Courts section: schedules, rate cards, court pages
+  "courts.block", // maintenance / event blocks
   "courts.edit", // court status, copy and hourly/monthly prices
   "hours.edit",
   "staff.manage",
   "activity.view",
   "offers.manage", // promotional discounts
+  "media.manage", // website photo & video gallery
 ] as const;
 
 export type Permission = (typeof SUPERVISOR_PERMISSIONS)[number] | (typeof ADMIN_ONLY_PERMISSIONS)[number];
@@ -43,7 +44,7 @@ export function can(role: unknown, permission: Permission): boolean {
   return isStaffRole(role) && GRANTS[role].has(permission);
 }
 
-export type NavItem = { href: string; label: string; icon: "overview" | "bookings" | "courts" | "offers" | "payments" | "staff" | "activity" | "account"; permission: Permission };
+export type NavItem = { href: string; label: string; icon: "overview" | "bookings" | "courts" | "offers" | "media" | "payments" | "staff" | "activity" | "account"; permission: Permission };
 
 /** Sidebar entries in display order; an entry shows only for roles holding its permission. */
 export const ADMIN_NAV: readonly NavItem[] = [
@@ -51,6 +52,7 @@ export const ADMIN_NAV: readonly NavItem[] = [
   { href: "/admin/bookings", label: "Bookings", icon: "bookings", permission: "bookings.view" },
   { href: "/admin/courts", label: "Courts", icon: "courts", permission: "courts.view" },
   { href: "/admin/offers", label: "Offers & Discounts", icon: "offers", permission: "offers.manage" },
+  { href: "/admin/media", label: "Media Gallery", icon: "media", permission: "media.manage" },
   { href: "/admin/payments", label: "Payments", icon: "payments", permission: "payments.view" },
   { href: "/admin/staff", label: "Staff Management", icon: "staff", permission: "staff.manage" },
   { href: "/admin/activity", label: "Activity Log", icon: "activity", permission: "activity.view" },
@@ -62,7 +64,7 @@ export function navFor(role: unknown): NavItem[] {
 }
 
 /** Route prefixes only some roles may open (checked optimistically by the proxy, authoritatively by the pages). */
-export const ADMIN_ONLY_PATHS = ["/admin/staff", "/admin/activity", "/admin/offers"] as const;
+export const ADMIN_ONLY_PATHS = ["/admin/staff", "/admin/activity", "/admin/offers", "/admin/courts", "/admin/media"] as const;
 
 export function isAdminOnlyPath(pathname: string): boolean {
   return ADMIN_ONLY_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));

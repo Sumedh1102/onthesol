@@ -5,6 +5,8 @@ import { runMigrations } from "../../scripts/lib/migrate";
 import { ensureAdmin, ensureCatalogue } from "../../scripts/lib/setup";
 import { startFakeRazorpay } from "../fake-razorpay";
 import { startFakeResend } from "../fake-resend";
+import { startFakeBlob } from "../fake-blob";
+import { hashPassword } from "../../src/server/auth/password";
 import { E2E } from "../../playwright.config";
 
 export default async function globalSetup() {
@@ -17,11 +19,18 @@ export default async function globalSetup() {
   const db = drizzle(pool, { schema });
   await ensureCatalogue(db);
   await ensureAdmin(db, { ADMIN_EMAIL: E2E.admin.email, ADMIN_PASSWORD: E2E.admin.password, ADMIN_NAME: "E2E Admin" });
+  await pool.query("INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'SUPERVISOR')", [
+    "E2E Supervisor",
+    E2E.supervisor.email,
+    await hashPassword(E2E.supervisor.password),
+  ]);
   await pool.end();
+  const blob = await startFakeBlob({ port: 4013, token: E2E.blobToken });
   const fake = await startFakeRazorpay({ port: 4012, keyId: E2E.keyId, keySecret: E2E.keySecret });
   const resend = await startFakeResend({ port: 4022, apiKey: E2E.resendKey });
   return async () => {
     await fake.close();
     await resend.close();
+    await blob.close();
   };
 }

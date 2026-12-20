@@ -10,7 +10,7 @@ import { Button, buttonClass, Spinner } from "@/components/ui/button";
 import { PICKLEBALL_NOTICE } from "@/content/sports";
 import { slotLabel } from "@/lib/booking/rules";
 import { formatDate, formatDuration, formatMinutes, formatMoney, formatPeriod, formatTimeRange } from "@/lib/format";
-import { formatPercent } from "@/lib/offers";
+import { offerValueLabel, type OfferSummary, type OfferTerms } from "@/lib/offers";
 import { describeRazorpayFailure, failureRecord, PAYMENT_NOTICES, type PaymentNotice } from "@/lib/payment-messages";
 import { hourlyPricingLabel } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
@@ -43,11 +43,11 @@ export type CheckoutSelection = {
   discount: number;
   /** Final amount previewed in the wizard; the server computes the amount actually charged. */
   price: number;
-  offer: { id: string; name: string; discountBps: number } | null;
+  offer: OfferSummary | null;
 };
 
 /** The server's own breakdown of what is charged (never the browser's numbers). */
-type Amounts = { subtotal: number; discount: number; amount: number; offer: { name: string; discountBps: number } | null };
+type Amounts = { subtotal: number; discount: number; amount: number; offer: (OfferTerms & { name: string }) | null };
 type Session = Amounts & { code: string; token: string; receiptUrl: string; holdExpiresAt: string | null; checkout: CheckoutParams };
 type Step = "details" | "review" | "verifying" | "checking" | "notPaid" | "pending" | "expired" | "error";
 /** The server's answer after asking Razorpay (see checkBookingPayment in server/payments/service.ts). */
@@ -122,7 +122,7 @@ function SummaryRows({ s, amounts }: { s: CheckoutSelection; amounts: Amounts })
         {amounts.offer && amounts.discount > 0 ? (
           <div className="flex justify-between gap-4 bg-sun-soft px-4 py-2.5">
             <dt className="font-semibold text-ink">
-              {amounts.offer.name} ({formatPercent(amounts.offer.discountBps)} OFF)
+              {amounts.offer.name} ({offerValueLabel(amounts.offer)})
             </dt>
             <dd className="tabular text-right font-semibold text-neon-ink">−{formatMoney(amounts.discount)}</dd>
           </div>

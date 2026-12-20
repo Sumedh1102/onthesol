@@ -71,6 +71,10 @@ export const bookingSource = pgEnum("booking_source", ["ONLINE", "WALK_IN", "ADM
 export const bookingKind = pgEnum("booking_kind", ["HOURLY", "MONTHLY"]);
 /** What a promotional offer applies to: every court, one sport's courts, or one court. */
 export const offerScope = pgEnum("offer_scope", ["ALL", "SPORT", "COURT"]);
+/** A gallery item: a photo or a video. */
+export const mediaKind = pgEnum("media_kind", ["IMAGE", "VIDEO"]);
+/** How an offer discounts: a percentage, or a fixed rupee amount once per booking. */
+export const offerDiscountType = pgEnum("offer_discount_type", ["PERCENT", "FIXED"]);
 
 /** PostgreSQL `datemultirange`, read as its text form ("{[2027-01-01,2027-01-03),…}"). */
 const dateMultirange = customType<{ data: string; driverData: string }>({ dataType: () => "datemultirange" });
@@ -248,20 +252,25 @@ export const courtBlocks = pgTable(
 /* ────────────────────────────────────────────────────────────────────────── */
 
 /**
- * Promotional percentage discounts on hourly slot bookings, managed in /admin/offers. An offer
- * applies to bookings whose *booking date* (Asia/Kolkata) lies between valid_from and
- * valid_until (inclusive) while it is active and not archived. At most one offer applies to a
- * booking: the highest discount (src/lib/offers.ts). Bookings keep a snapshot of the offer
- * they used (offer_name, offer_discount_bps), so editing or archiving an offer never changes
- * what an existing booking cost.
+ * Promotional discounts on hourly slot bookings of 2+ slots, managed in /admin/offers: a
+ * percentage (discount_bps) or a fixed amount (amount_off, once per booking), both applied only
+ * to the part of the price after the first hour. An offer applies to bookings whose *booking
+ * date* (Asia/Kolkata) lies between valid_from and valid_until (inclusive) while it is active and
+ * not archived. At most one offer applies to a booking: the one saving the most
+ * (src/lib/offers.ts). Bookings keep a snapshot of the offer they used (offer_name,
+ * offer_discount_type, offer_discount_bps / offer_amount_off), so editing or archiving an offer
+ * never changes what an existing booking cost.
  */
 export const offers = pgTable(
   "offers",
   {
     id: id(),
     name: varchar("name", { length: 80 }).notNull(),
-    /** Discount in hundredths of a percent: 2000 = 20%, 1250 = 12.5%. */
-    discountBps: integer("discount_bps").notNull(),
+    discountType: offerDiscountType("discount_type").notNull().default("PERCENT"),
+    /** PERCENT: discount in hundredths of a percent: 2000 = 20%, 1250 = 12.5%. */
+    discountBps: integer("discount_bps"),
+    /** FIXED: amount off (paise) once per booking, e.g. 10000 = ₹100. */
+    amountOff: integer("amount_off"),
     validFrom: date("valid_from", { mode: "string" }).notNull(),
     validUntil: date("valid_until", { mode: "string" }).notNull(),
     scope: offerScope("scope").notNull().default("ALL"),
@@ -279,11 +288,54 @@ export const offers = pgTable(
   (t) => [
     index("offers_validity_idx").on(t.validFrom, t.validUntil),
     check("offers_dates", sql`${t.validUntil} >= ${t.validFrom}`),
-    check("offers_discount_range", sql`${t.discountBps} BETWEEN 1 AND 9000`),
+    check(
+      "offers_discount_value",
+      sql`(${t.discountType} = 'PERCENT' AND ${t.discountBps} BETWEEN 1 AND 9000 AND ${t.amountOff} IS NULL) OR (${t.discountType} = 'FIXED' AND ${t.amountOff} BETWEEN 100 AND 5000000 AND ${t.discountBps} IS NULL)`,
+    ),
     check(
       "offers_scope_target",
       sql`(${t.scope} = 'ALL' AND ${t.sportId} IS NULL AND ${t.courtId} IS NULL) OR (${t.scope} = 'SPORT' AND ${t.sportId} IS NOT NULL AND ${t.courtId} IS NULL) OR (${t.scope} = 'COURT' AND ${t.courtId} IS NOT NULL AND ${t.sportId} IS NULL)`,
     ),
+  ],
+);
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Media gallery                                                             */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Photos and videos for the public gallery, managed by administrators in /admin/media. The files
+ * live in Vercel Blob (persistent cloud storage; never the deployment's filesystem) and this
+ * table holds their public URL and metadata. Only published items are shown on the website, in
+ * `sort_order` (then newest first). Rules for types and sizes: src/lib/media.ts.
+ */
+export const mediaItems = pgTable(
+  "media_items",
+  {
+    id: id(),
+    kind: mediaKind("kind").notNull(),
+    /** Public URL of the file in Blob storage. */
+    url: text("url").notNull(),
+    /** Path of the file inside the Blob store (gallery/…); used to delete it. */
+    pathname: varchar("pathname", { length: 400 }).notNull().unique(),
+    contentType: varchar("content_type", { length: 100 }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    /** Intrinsic pixel size, measured in the browser at upload (reserves layout space). */
+    width: integer("width"),
+    height: integer("height"),
+    caption: varchar("caption", { length: 200 }),
+    /** Alternative text for screen readers (photos). */
+    altText: varchar("alt_text", { length: 200 }),
+    isPublished: boolean("is_published").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("media_items_public_idx").on(t.isPublished, t.sortOrder),
+    check("media_items_size", sql`${t.sizeBytes} > 0`),
+    check("media_items_dimensions", sql`(${t.width} IS NULL OR ${t.width} > 0) AND (${t.height} IS NULL OR ${t.height} > 0)`),
   ],
 );
 
@@ -326,14 +378,17 @@ export const bookings = pgTable(
     slotCount: smallint("slot_count").generatedAlwaysAs(sql`(("end_minute" - "start_minute") / 60)`),
     /** Base amount: the court's price for the booked slots, computed by the server. */
     subtotal: integer("subtotal").notNull(),
-    /** Offer discount computed by the server (and historical coupons of the earlier app). */
+    /** Discount amount computed by the server (offers: on the hours after the first; also historical coupons of the earlier app). */
     discount: integer("discount").notNull().default(0),
     /** Amount charged: subtotal − discount. */
     total: integer("total").notNull(),
     /** The promotional offer applied, if any (snapshot below survives edits and deletion). */
     offerId: uuid("offer_id").references(() => offers.id, { onDelete: "set null" }),
     offerName: varchar("offer_name", { length: 80 }),
+    /** Snapshot of the offer's terms: its type and value (percentage in bps, or fixed amount in paise). */
+    offerDiscountType: offerDiscountType("offer_discount_type"),
     offerDiscountBps: integer("offer_discount_bps"),
+    offerAmountOff: integer("offer_amount_off"),
     status: bookingStatus("status").notNull().default("PENDING"),
     source: bookingSource("source").notNull().default("ONLINE"),
     notes: text("notes"),
@@ -574,5 +629,6 @@ export type BookingStatus = (typeof bookingStatus.enumValues)[number];
 export type BookingKind = (typeof bookingKind.enumValues)[number];
 export type Payment = typeof payments.$inferSelect;
 export type Offer = typeof offers.$inferSelect;
+export type MediaItem = typeof mediaItems.$inferSelect;
 export type OfferScope = (typeof offerScope.enumValues)[number];
 export type PaymentStatus = (typeof paymentStatus.enumValues)[number];

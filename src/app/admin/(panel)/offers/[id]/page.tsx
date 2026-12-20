@@ -36,7 +36,9 @@ export default async function EditOfferPage({ params }: PageProps<"/admin/offers
             offer={{
               id: offer.id,
               name: offer.name,
+              discountType: offer.discountType,
               discountBps: offer.discountBps,
+              amountOff: offer.amountOff,
               validFrom: offer.validFrom,
               validUntil: offer.validUntil,
               scope: offer.scope,

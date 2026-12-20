@@ -10,7 +10,7 @@ import { MONTHLY_OPENS_DAYS_BEFORE, MONTHLY_PLANS, monthlyPlanPrice, planLabel }
 import { HOURLY_PLAN as HOURLY, planParam, samePlan, type Plan } from "@/lib/booking/plan";
 import { describeHours, maxSlotsFor, slotLabel, slotsOf, type BookingHours, type Duration } from "@/lib/booking/rules";
 import { canStartAt, slotRows, type HourRange } from "@/lib/booking/slots";
-import { formatPercent, MIN_OFFER_SLOTS, offerForSlots, quotePrice, type PriceQuote } from "@/lib/offers";
+import { MIN_OFFER_SLOTS, offerValueLabel, quoteBooking, undiscounted, type OfferSummary, type PriceQuote } from "@/lib/offers";
 import { formatDate, formatDuration, formatMinutes, formatMoney, formatMonth, formatPeriod, formatTimeRange } from "@/lib/format";
 import { hourlyPricingLabel } from "@/lib/pricing";
 import { addDays, diffDays } from "@/lib/time";
@@ -77,7 +77,7 @@ function Availability({ court, count, loading, where }: { court: PublicCourt; co
 }
 
 /** Under the hourly slot grid: what's selected and what it costs (the server recomputes the price). */
-function SelectionSummary({ picked, quote, offer }: { picked: HourRange | null; quote: PriceQuote | null; offer?: { name: string; discountBps: number } | null }) {
+function SelectionSummary({ picked, quote, offer }: { picked: HourRange | null; quote: PriceQuote | null; offer?: OfferSummary | null }) {
   if (!picked) {
     return <p className="mt-4 rounded-xl border border-dashed border-line-strong px-4 py-3 text-sm text-muted">No slots selected yet. Tap a free slot to start.</p>;
   }
@@ -120,14 +120,14 @@ function SelectionSummary({ picked, quote, offer }: { picked: HourRange | null; 
         <p className="mt-3 flex items-center gap-2 rounded-lg bg-sun-soft px-3 py-2 text-sm font-semibold text-ink">
           <Tag aria-hidden className="size-4 shrink-0 text-neon-ink" />
           <span>
-            {quote.offer.name} ({formatPercent(quote.offer.discountBps)} OFF) applied: you save {formatMoney(quote.discount)}
+            {quote.offer.name} ({offerValueLabel(quote.offer)} from the 2nd hour) applied: you save {formatMoney(quote.discount)}
           </span>
         </p>
       ) : offer && picked.slots < MIN_OFFER_SLOTS ? (
         <p data-testid="offer-hint" className="mt-3 flex items-center gap-2 rounded-lg bg-paper px-3 py-2 text-sm text-ink">
           <Tag aria-hidden className="size-4 shrink-0 text-neon-ink" />
           <span>
-            Book {MIN_OFFER_SLOTS} or more hours together to get {offer.name} ({formatPercent(offer.discountBps)} OFF).
+            Book {MIN_OFFER_SLOTS} or more hours together to get {offer.name} ({offerValueLabel(offer)} from the 2nd hour).
           </span>
         </p>
       ) : null}
@@ -314,11 +314,16 @@ export function BookingWizard({
     ? isMonthly
       ? (() => {
           const p = (courtAvail as MonthlyAvailability["courts"][number] | undefined)?.price ?? monthlyPrice;
-          return p === null ? null : quotePrice(p, null);
+          return p === null ? null : undiscounted(p);
         })()
-      : quotePrice(priceForDuration(court, duration), offerForSlots(hourlyAvail?.offer ?? null, slotCount))
+      : quoteBooking({ subtotal: priceForDuration(court, duration), firstHourPrice: priceForDuration(court, 60), slots: slotCount }, hourlyAvail?.offers ?? [])
     : null;
   const price = quote?.total ?? null;
+  // The offer a 2-hour booking would get: shown as a hint while only one hour is selected.
+  const offerHint =
+    court && !isMonthly && hourlyAvail?.offers.length
+      ? quoteBooking({ subtotal: priceForDuration(court, 120), firstHourPrice: priceForDuration(court, 60), slots: MIN_OFFER_SLOTS }, hourlyAvail.offers).offer
+      : null;
 
   // If a refresh shows part of the selected time was taken, drop it and say so.
   useEffect(() => {
@@ -393,7 +398,7 @@ export function BookingWizard({
     ? [
         ...(!isMonthly && selection ? ([["Pricing", hourlyPricingLabel(quote.subtotal, slotCount)]] as [string, string][]) : []),
         ["Base amount", formatMoney(quote.subtotal)],
-        ...(quote.offer ? ([[`${quote.offer.name} (${formatPercent(quote.offer.discountBps)} OFF)`, `−${formatMoney(quote.discount)}`]] as [string, string][]) : []),
+        ...(quote.offer ? ([[`${quote.offer.name} (${offerValueLabel(quote.offer)})`, `−${formatMoney(quote.discount)}`]] as [string, string][]) : []),
       ]
     : [];
 
@@ -667,7 +672,7 @@ export function BookingWizard({
                             </Alert>
                           ) : null}
                           <TimeSlotGrid slots={slots} closeMinute={hours.closeMinute} selection={picked} max={isMonthly ? 1 : maxSlotsFor(hours)} onChange={pickSlots} />
-                          {!isMonthly ? <SelectionSummary picked={picked} quote={picked ? quote : null} offer={hourlyAvail?.offer ?? null} /> : null}
+                          {!isMonthly ? <SelectionSummary picked={picked} quote={picked ? quote : null} offer={offerHint} /> : null}
                         </div>
                       )}
                     </>

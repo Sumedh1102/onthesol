@@ -58,7 +58,10 @@ export async function POST(req: Request) {
           subtotal: booking.subtotal,
           discount: booking.discount,
           amount: booking.total,
-          offer: booking.offerName && booking.offerDiscountBps ? { name: booking.offerName, discountBps: booking.offerDiscountBps } : null,
+          offer:
+            booking.offerName && booking.discount > 0
+              ? { name: booking.offerName, discountType: booking.offerDiscountType ?? "PERCENT", discountBps: booking.offerDiscountBps, amountOff: booking.offerAmountOff }
+              : null,
           holdExpiresAt: booking.holdExpiresAt?.toISOString() ?? null,
           checkout,
         },

@@ -207,7 +207,7 @@ After payment the server checks the signature **and** fetches the payment from R
 The full staff guide with every screenshot is [`ADMIN_GUIDE.md`](ADMIN_GUIDE.md). Highlights:
 
 - **Sign in** at `/admin/login` (demo after seeding: `admin@example.com` / `onthesol@123`). Rate-limited: 6 attempts per account / 20 per IP per 15 minutes.
-- **Roles**: Administrators can do everything; Supervisors handle bookings (cancel without refund), court blocks, read-only payments and their own password. Enforced on the server (`src/lib/permissions.ts`).
+- **Roles**: Administrators can do everything; Supervisors handle bookings (cancel without refund), read-only payments and their own password; courts, offers, media, staff and the activity log are administrator-only. Enforced on the server (`src/lib/permissions.ts`).
 - **Overview**: live numbers, today's schedule, monthly rentals and latest bookings.
 
 ![Overview](admin-guide-images/a02-overview.png)

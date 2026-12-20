@@ -14,14 +14,15 @@ import { addDays, isValidISODate } from "@/lib/time";
 import { getCourtAdmin, getScheduleForDate } from "@/server/queries/admin";
 import { upcomingBookingCount } from "@/server/services/admin";
 import { getBookingSettings, hoursOf } from "@/server/settings";
-import { requireStaff } from "@/server/auth/guards";
+import { requirePermission } from "@/server/auth/guards";
 
 export async function generateMetadata({ params }: PageProps<"/admin/courts/[slug]">) {
   return { title: `Court · ${(await params).slug}` };
 }
 
 export default async function AdminCourtPage({ params, searchParams }: PageProps<"/admin/courts/[slug]">) {
-  const staff = await requireStaff();
+  // ADMIN-only section: supervisors are sent back to the dashboard (the proxy does it too).
+  const staff = await requirePermission("courts.view");
   const canEdit = can(staff.role, "courts.edit");
   const { slug } = await params;
   const { date: dateParam } = await searchParams;

@@ -6,7 +6,7 @@ import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { Alert } from "@/components/ui/field";
 import { formatDate } from "@/lib/format";
-import { formatPercent, OFFER_STATUS_LABELS, scopeLabel, type OfferStatus } from "@/lib/offers";
+import { offerValueLabel, OFFER_STATUS_LABELS, scopeLabel, type OfferStatus } from "@/lib/offers";
 import { requireAdmin } from "@/server/auth/guards";
 import { listOffers } from "@/server/services/offers";
 
@@ -37,7 +37,7 @@ export default async function AdminOffersPage({ searchParams }: PageProps<"/admi
       <PageHeader
         eyebrow="Administrators only"
         title="Offers & Discounts"
-        description="Percentage discounts on hourly bookings of 2 or more slots booked together (a single 1-hour slot gets no discount). An active offer applies automatically to bookings whose date falls within its validity period; when several apply, the customer gets the highest one — discounts never stack."
+        description="Percentage or fixed-amount (₹) discounts on hourly bookings of 2 or more hours booked together. The discount comes off the 2nd hour onwards; the first hour is always full price, and a 1-hour booking gets no offer. An active offer applies automatically to bookings whose date falls within its validity period; when several apply, the customer gets the one that saves the most — discounts never stack."
         actions={
           <Link href="/admin/offers/new" className={buttonClass({ variant: "primary", size: "lg" })}>
             <Plus aria-hidden className="size-4" strokeWidth={2.5} /> Create New Offer
@@ -84,7 +84,7 @@ export default async function AdminOffersPage({ searchParams }: PageProps<"/admi
                   {offers.map((o) => (
                     <tr key={o.id} className={o.status === "ARCHIVED" || o.status === "EXPIRED" ? "align-middle text-muted" : "align-middle"}>
                       <td className="px-5 py-3 font-semibold text-ink">{o.name}</td>
-                      <td className="tabular px-5 py-3 text-right font-bold text-ink">{formatPercent(o.discountBps)}</td>
+                      <td className="tabular px-5 py-3 text-right font-bold text-ink">{offerValueLabel(o)}</td>
                       <td className="px-5 py-3 whitespace-nowrap">{formatDate(o.validFrom, "medium")}</td>
                       <td className="px-5 py-3 whitespace-nowrap">{formatDate(o.validUntil, "medium")}</td>
                       <td className="px-5 py-3">{scopeLabel(o, { sport: o.sportName, court: o.courtName })}</td>
@@ -109,7 +109,7 @@ export default async function AdminOffersPage({ searchParams }: PageProps<"/admi
                       <p className="font-semibold">{o.name}</p>
                       <p className="mt-0.5 text-xs text-muted">{scopeLabel(o, { sport: o.sportName, court: o.courtName })}</p>
                     </div>
-                    <span className="display tabular text-[1.6rem] leading-none text-neon-ink">{formatPercent(o.discountBps)}</span>
+                    <span className="display tabular text-[1.6rem] leading-none text-neon-ink">{offerValueLabel(o)}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                     <Badge tone={STATUS_TONE[o.status]}>{OFFER_STATUS_LABELS[o.status]}</Badge>

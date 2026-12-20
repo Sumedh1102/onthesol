@@ -29,6 +29,13 @@ export async function requireAdmin(): Promise<SessionUser> {
   return staff;
 }
 
+/** For pages behind one permission (e.g. the ADMIN-only Courts section): others go back to the dashboard. */
+export async function requirePermission(permission: Permission): Promise<SessionUser> {
+  const staff = await requireStaff();
+  if (!can(staff.role, permission)) redirect("/admin");
+  return staff;
+}
+
 /** For server actions and route handlers: any staff member; throws instead of redirecting. */
 export async function assertStaff(): Promise<SessionUser> {
   const staff = await getStaff();

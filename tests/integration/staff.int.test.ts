@@ -171,19 +171,32 @@ describe("server-side permissions (direct action calls)", () => {
     expect(await activity("booking.cancel")).toMatchObject([{ actorId: sup.id, actorRole: "SUPERVISOR" }]);
   });
 
-  it("lets a supervisor block and unblock court slots and change their own password", async () => {
+  it("keeps a supervisor out of court management (blocks included) but lets them change their own password", async () => {
     const sup = await makeUser("SUPERVISOR", "Sam Super");
+    const admin = await makeUser("ADMIN", "Ada Admin");
     const court = await courtRow();
-    await signInAs(sup);
     const day = addDays(todayInTz(), 5);
+    const blockForm = () => form({ courtId: court.id, type: "MAINTENANCE", startDate: day, endDate: day, wholeDay: "yes", reason: "Net repair" });
 
-    expect(ok(await actions.createBlockAction(null, form({ courtId: court.id, type: "MAINTENANCE", startDate: day, endDate: day, wholeDay: "yes", reason: "Net repair" })))).toBe(true);
+    await signInAs(sup);
+    expect(await actions.createBlockAction(null, blockForm())).toMatchObject({ ok: false });
+    expect(await db.select().from(courtBlocks)).toHaveLength(0);
+
+    // An administrator's block can't be removed by a supervisor either.
+    await signInAs(admin);
+    expect(ok(await actions.createBlockAction(null, blockForm()))).toBe(true);
     const [block] = await db.select().from(courtBlocks);
     expect(block).toBeDefined();
+    await signInAs(sup);
+    await expect(actions.deleteBlockAction(form({ blockId: block!.id }))).rejects.toThrow(/administrator/);
+    expect(await db.select().from(courtBlocks)).toHaveLength(1);
+
+    await signInAs(admin);
     await actions.deleteBlockAction(form({ blockId: block!.id }));
     expect(await db.select().from(courtBlocks)).toHaveLength(0);
     expect((await activity()).map((e) => e.action)).toEqual(expect.arrayContaining(["court.block", "court.unblock"]));
 
+    await signInAs(sup);
     const changed = await actions.changePassword(null, form({ current: PASSWORD, password: "another-long-password", confirm: "another-long-password" }));
     expect(changed.ok).toBe(true);
     const pw = await activity("auth.password_changed");

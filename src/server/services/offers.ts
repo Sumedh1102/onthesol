@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db, type DbOrTx } from "@/server/db";
 import { bookings, courts, offers, sports, type Offer } from "@/server/db/schema";
-import { formatPercent, MAX_DISCOUNT_BPS, offerStatus, type OfferRule, type OfferScopeValue, type OfferStatus } from "@/lib/offers";
+import { offerStatus, offerValueLabel, validTerms, type DiscountType, type OfferRule, type OfferScopeValue, type OfferStatus } from "@/lib/offers";
 import { isValidISODate, todayInTz } from "@/lib/time";
 import { audit } from "@/server/audit";
 import { DomainError } from "@/server/errors";
@@ -18,7 +18,9 @@ export function toRule(o: Offer): OfferRule {
   return {
     id: o.id,
     name: o.name,
+    discountType: o.discountType,
     discountBps: o.discountBps,
+    amountOff: o.amountOff,
     validFrom: o.validFrom,
     validUntil: o.validUntil,
     scope: o.scope,
@@ -44,7 +46,11 @@ export async function liveOffersOn(conn: DbOrTx, date: string): Promise<OfferRul
 
 export type OfferInput = {
   name: string;
-  discountBps: number;
+  discountType: DiscountType;
+  /** PERCENT: basis points (2000 = 20%). Ignored for FIXED. */
+  discountBps: number | null;
+  /** FIXED: paise off once per booking (10000 = ₹100). Ignored for PERCENT. */
+  amountOff: number | null;
   validFrom: string;
   validUntil: string;
   scope: OfferScopeValue;
@@ -115,8 +121,11 @@ export async function offerTargets() {
 async function validated(input: OfferInput): Promise<OfferInput> {
   const name = input.name.replace(/\s+/g, " ").trim();
   if (name.length < 2 || name.length > 80) throw new DomainError("Give the offer a name of 2–80 characters.");
-  if (!Number.isInteger(input.discountBps) || input.discountBps < 1 || input.discountBps > MAX_DISCOUNT_BPS) {
-    throw new DomainError(`The discount must be more than 0% and at most ${formatPercent(MAX_DISCOUNT_BPS)}.`);
+  const fixed = input.discountType === "FIXED";
+  if (input.discountType !== "PERCENT" && !fixed) throw new DomainError("Choose a percentage or a fixed amount discount.");
+  const terms = { discountType: input.discountType, discountBps: fixed ? null : input.discountBps, amountOff: fixed ? input.amountOff : null };
+  if (!validTerms(terms)) {
+    throw new DomainError(fixed ? "The fixed discount must be from ₹1 to ₹50,000." : "The discount must be more than 0% and at most 90%.");
   }
   if (!isValidISODate(input.validFrom) || !isValidISODate(input.validUntil)) throw new DomainError("Choose valid start and end dates.");
   if (input.validUntil < input.validFrom) throw new DomainError("The end date can't be earlier than the start date.");
@@ -133,11 +142,11 @@ async function validated(input: OfferInput): Promise<OfferInput> {
     if (!c) throw new DomainError("That court doesn't exist.");
     courtId = c.id;
   }
-  return { ...input, name, sportId, courtId };
+  return { ...input, ...terms, name, sportId, courtId };
 }
 
-function describe(o: Pick<Offer, "name" | "discountBps" | "validFrom" | "validUntil" | "scope" | "isActive">) {
-  return { name: o.name, discount: formatPercent(o.discountBps), validFrom: o.validFrom, validUntil: o.validUntil, scope: o.scope, active: o.isActive };
+function describe(o: Pick<Offer, "name" | "discountType" | "discountBps" | "amountOff" | "validFrom" | "validUntil" | "scope" | "isActive">) {
+  return { name: o.name, discount: offerValueLabel(o), validFrom: o.validFrom, validUntil: o.validUntil, scope: o.scope, active: o.isActive };
 }
 
 export async function createOffer(input: OfferInput, actorId: string) {
@@ -191,4 +200,52 @@ export async function deleteOffer(id: string, actorId: string) {
     await audit(actorId, "offer.deleted", "offer", id, describe(row), tx);
     return row;
   });
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Website                                                                   */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+export type PublicOffer = {
+  id: string;
+  name: string;
+  discountType: DiscountType;
+  discountBps: number | null;
+  amountOff: number | null;
+  validUntil: string;
+  /** "All sports" / "Badminton" / "Badminton Court 1". */
+  appliesTo: string;
+};
+
+/**
+ * Offers to advertise on the website (the announcement bar): active, not archived and valid
+ * today (Asia/Kolkata) — so expired, deactivated, archived and not-yet-started offers drop out
+ * on their own. Biggest percentage first, then fixed amounts by size. Never throws: on a
+ * database error the bar simply doesn't show.
+ */
+export async function publicOffers(): Promise<PublicOffer[]> {
+  try {
+    const day = await today();
+    const rows = await db
+      .select({ offer: offers, sportName: sports.name, courtName: courts.name })
+      .from(offers)
+      .leftJoin(sports, eq(sports.id, offers.sportId))
+      .leftJoin(courts, eq(courts.id, offers.courtId))
+      .where(and(eq(offers.isActive, true), isNull(offers.archivedAt), lte(offers.validFrom, day), gte(offers.validUntil, day)));
+    return rows
+      .filter((r) => validTerms(r.offer))
+      .map(({ offer: o, sportName, courtName }) => ({
+        id: o.id,
+        name: o.name,
+        discountType: o.discountType,
+        discountBps: o.discountBps,
+        amountOff: o.amountOff,
+        validUntil: o.validUntil,
+        appliesTo: o.scope === "SPORT" ? (sportName ?? "One sport") : o.scope === "COURT" ? (courtName ?? "One court") : "All sports",
+      }))
+      .sort((a, b) => (a.discountType === b.discountType ? (b.discountBps ?? b.amountOff ?? 0) - (a.discountBps ?? a.amountOff ?? 0) : a.discountType === "PERCENT" ? -1 : 1) || a.name.localeCompare(b.name));
+  } catch (err) {
+    console.error("[offers] couldn't load offers for the website", err);
+    return [];
+  }
 }

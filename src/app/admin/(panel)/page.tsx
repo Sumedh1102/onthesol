@@ -10,11 +10,14 @@ import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 import { getOverview } from "@/server/queries/admin";
 import { isRazorpayConfigured, isRazorpayTestMode } from "@/server/payments/razorpay";
 import { requireStaff } from "@/server/auth/guards";
+import { can } from "@/lib/permissions";
 
 export const metadata = { title: "Overview" };
 
 export default async function AdminOverviewPage() {
-  await requireStaff();
+  const staff = await requireStaff();
+  // The Courts section is ADMIN-only: supervisors see the schedule here without court links.
+  const courtsLinked = can(staff.role, "courts.view");
   const o = await getOverview();
   const tiles = [
     { label: "Today's bookings", value: o.stats.today, href: `/admin/bookings?status=confirmed&from=${o.today}&to=${o.today}`, note: "Confirmed, today" },
@@ -82,9 +85,13 @@ export default async function AdminOverviewPage() {
             {o.unavailableCourts.map((c, i) => (
               <span key={c.slug}>
                 {i ? ", " : ""}
-                <Link href={`/admin/courts/${c.slug}`} className="underline underline-offset-2">
-                  {c.name}
-                </Link>{" "}
+                {courtsLinked ? (
+                  <Link href={`/admin/courts/${c.slug}`} className="underline underline-offset-2">
+                    {c.name}
+                  </Link>
+                ) : (
+                  c.name
+                )}{" "}
                 ({COURT_STATUS_LABEL[c.status].toLowerCase()})
               </span>
             ))}
@@ -129,9 +136,9 @@ export default async function AdminOverviewPage() {
         )}
       </Panel>
 
-      <Panel title="Today on court" className="mt-6" actions={<Link href="/admin/courts" className="text-sm font-semibold text-neon-ink hover:underline">Manage courts</Link>}>
+      <Panel title="Today on court" className="mt-6" actions={courtsLinked ? <Link href="/admin/courts" className="text-sm font-semibold text-neon-ink hover:underline">Manage courts</Link> : undefined}>
         <div className="p-3 sm:p-4">
-          <ScheduleGrid hours={o.schedule.hours} courts={o.schedule.courts} />
+          <ScheduleGrid hours={o.schedule.hours} courts={o.schedule.courts} linkCourts={courtsLinked} />
         </div>
       </Panel>
 

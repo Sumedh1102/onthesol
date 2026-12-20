@@ -155,7 +155,7 @@ const blockSchema = z
 
 export async function createBlockAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   try {
-    const staff = await assertPermission("courts.block");
+    const staff = await assertPermission("courts.block", "Only an administrator can block or unblock courts.");
     const input = blockSchema.parse(formObject(formData));
     const whole = input.wholeDay === "yes";
     await createBlock(
@@ -187,7 +187,7 @@ export async function retryNotificationAction(formData: FormData): Promise<void>
 }
 
 export async function deleteBlockAction(formData: FormData): Promise<void> {
-  const staff = await assertPermission("courts.block");
+  const staff = await assertPermission("courts.block", "Only an administrator can block or unblock courts.");
   const id = uuid.parse(formData.get("blockId"));
   await deleteBlock(id, staff.id);
   revalidatePath("/admin", "layout");

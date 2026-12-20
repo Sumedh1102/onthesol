@@ -35,8 +35,21 @@ export const site = {
     whatsapp: "+91 80076 55554",
     email: "onthesol74@gmail.com",
     addressLines: ["Ram Wadi, behind Bharat Petrol Pump", "Patel Pada, Dahanu, Maharashtra 401602"],
-    /** Google Maps search text for the "Get directions" link; leave as a placeholder to hide it. */
-    mapQuery: "Ram Wadi, behind Bharat Petrol Pump, Patel Pada, Dahanu, Maharashtra 401602, India",
+  },
+  /**
+   * The academy's Google Maps listing. The owner's share link (https://share.google/pGB2XLiOZlrqqJEJl)
+   * resolves to Google's "On The Sol Sports Academy" place (Knowledge Graph id /g/11stvc2rt2,
+   * Ram Wadi, behind Bharat Petrol Pump, Dahanu); the coordinates, place URL and embed URL below
+   * are Google's own for that place (Google Maps → Share → Embed a map), not estimates.
+   */
+  location: {
+    shareUrl: "https://share.google/pGB2XLiOZlrqqJEJl",
+    latitude: 19.9887745,
+    longitude: 72.7505549,
+    placeUrl:
+      "https://www.google.com/maps/place/On+The+Sol+Sports+Academy/@19.9887745,72.7505549,17z/data=!3m1!4b1!4m6!3m5!1s0x3be727bb24c01a17:0xd2474f8ad6255562!8m2!3d19.9887745!4d72.7505549!16s%2Fg%2F11stvc2rt2",
+    embedUrl:
+      "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3749.470116670547!2d72.7505549!3d19.988774499999998!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3be727bb24c01a17%3A0xd2474f8ad6255562!2sOn%20The%20Sol%20Sports%20Academy!5e0!3m2!1sen!2sin!4v1797760940393!5m2!1sen!2sin",
   },
   /** Official social media pages (opened in a new tab). */
   social: {
@@ -75,6 +88,11 @@ export function mailHref(email: string, subject?: string) {
   return subject ? `mailto:${email}?subject=${encodeURIComponent(subject)}` : `mailto:${email}`;
 }
 
-export function mapHref(query: string) {
-  return isPlaceholder(query) ? null : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+/**
+ * Google Maps directions to the academy (Maps URLs API): opens the Google Maps app on phones and
+ * maps.google.com on desktop, with the route to the place's exact coordinates.
+ */
+export function directionsHref(): string {
+  const { latitude, longitude } = site.location;
+  return `https://www.google.com/maps/dir/?api=1&destination=${latitude}%2C${longitude}&travelmode=driving`;
 }

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { BookingWizard } from "@/components/booking/booking-wizard";
-import { AboutSection } from "@/components/home/about-section";
+import { AboutSection, CoachingStrip } from "@/components/home/about-section";
 import { ContactSection } from "@/components/home/contact-section";
+import { GallerySection } from "@/components/home/gallery-section";
 import { CourtListing } from "@/components/home/court-listing";
 import { RentalPricing } from "@/components/home/rental-pricing";
 import { SectionHeading } from "@/components/home/section-heading";
@@ -12,6 +13,7 @@ import { isPlaceholder, site } from "@/content/site";
 import { parsePlan } from "@/lib/booking/plan";
 import { courtDisplayName, tariffRows } from "@/lib/pricing";
 import { getHomeData } from "@/server/queries/public";
+import { publishedMedia } from "@/server/services/media";
 
 // Live availability on every request.
 export const dynamic = "force-dynamic";
@@ -45,6 +47,8 @@ function structuredData(data: Awaited<ReturnType<typeof getHomeData>>) {
     ...(isPlaceholder(site.contact.phone) ? {} : { telephone: site.contact.phones.map((p) => p.replace(/\s/g, "")) }),
     openingHoursSpecification: site.openingHours.map((h) => ({ "@type": "OpeningHoursSpecification", dayOfWeek: h.days, opens: h.opens, closes: h.closes })),
     ...(isPlaceholder(site.contact.email) ? {} : { email: site.contact.email }),
+    geo: { "@type": "GeoCoordinates", latitude: site.location.latitude, longitude: site.location.longitude },
+    hasMap: site.location.placeUrl,
     ...(address.length ? { address: { "@type": "PostalAddress", streetAddress: address.join(", "), addressCountry: "IN" } } : {}),
     amenityFeature: data.courts.filter((c) => c.status !== "COMING_SOON").map((c) => ({ "@type": "LocationFeatureSpecification", name: courtDisplayName(c), value: true })),
     makesOffer: offers,
@@ -53,7 +57,7 @@ function structuredData(data: Awaited<ReturnType<typeof getHomeData>>) {
 
 export default async function HomePage({ searchParams }: PageProps<"/">) {
   const { court, sport, type, plan } = await searchParams;
-  const data = await getHomeData();
+  const [data, gallery] = await Promise.all([getHomeData(), publishedMedia()]);
   const initialCourt = typeof court === "string" ? court : null;
   const initialSport = typeof sport === "string" && data.sports.some((s) => s.slug === sport) ? sport : null;
   const initialPlan = parsePlan(plan, type);
@@ -82,6 +86,8 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
 
       <RentalPricing courts={data.courts} />
       <AboutSection />
+      <CoachingStrip />
+      <GallerySection items={gallery} limit={9} showAllLink />
       <PlayCta />
 
       <section id="book" aria-labelledby="book-title" className="scroll-mt-16 bg-paper py-20 sm:py-24">

@@ -37,6 +37,10 @@ export default defineConfig({
       FAKE_RESEND_URL: "http://127.0.0.1:4021",
       EMAIL_FROM: "On The Sol Sports Academy <bookings@onthesol.test>",
       BOOKING_NOTIFICATION_EMAIL: "",
+      // Gallery uploads go to a local fake of Vercel Blob (tests/fake-blob.ts).
+      BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_intstore_integrationblobsecret",
+      VERCEL_BLOB_API_URL: "http://127.0.0.1:4031",
+      FAKE_BLOB_URL: "http://127.0.0.1:4031",
     },
   },
 });

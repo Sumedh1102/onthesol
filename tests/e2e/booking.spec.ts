@@ -589,28 +589,28 @@ test("admin offer: created in the dashboard, shown before payment and charged by
   await expect(picked.getByTestId("slot-total")).toHaveText("₹1,350");
   await expect(picked).not.toContainText("Summer Special");
   await chooseSlot(page, { sport: "Badminton", court: "Badminton Court 1", date: D5, slots: 3, start: "9:00 AM" });
-  await expect(picked.getByTestId("slot-total")).toContainText("₹1,080");
+  await expect(picked.getByTestId("slot-total")).toContainText("₹1,180"); // 20% off the 2nd and 3rd hours (₹850) only
   await expect(picked.getByTestId("slot-total")).toContainText("₹1,350");
-  await expect(picked).toContainText("Summer Special (20% OFF) applied: you save ₹270");
+  await expect(picked).toContainText("Summer Special (20% OFF from the 2nd hour) applied: you save ₹170");
   const summary = page.getByRole("complementary", { name: "Booking summary" });
-  for (const text of ["Badminton", "Badminton Court 1", "9:00 AM", "3 slots", "3 hours", "Base amount", "₹1,350", "Summer Special (20% OFF)", "−₹270", "Final amount", "₹1,080"]) {
+  for (const text of ["Badminton", "Badminton Court 1", "9:00 AM", "3 slots", "3 hours", "Base amount", "₹1,350", "Summer Special (20% OFF)", "−₹170", "Final amount", "₹1,180"]) {
     await expect(summary).toContainText(text);
   }
   await summary.getByRole("button", { name: "Continue" }).click();
   await fillDetails(page);
   const review = page.getByRole("dialog", { name: "Review booking" });
-  for (const text of ["Number of slots", "3 slots", "Total duration", "3 hours", "₹1,350", "Summer Special (20% OFF)", "−₹270", "Final payable amount", "₹1,080"]) {
+  for (const text of ["Number of slots", "3 slots", "Total duration", "3 hours", "₹1,350", "Summer Special (20% OFF)", "−₹170", "Final payable amount", "₹1,180"]) {
     await expect(review).toContainText(text);
   }
-  await page.getByRole("button", { name: /Pay ₹1,080 securely/ }).click();
+  await page.getByRole("button", { name: /Pay ₹1,180 securely/ }).click();
   const checkout = page.getByRole("dialog", { name: /Razorpay Checkout/ });
-  await expect(checkout.locator("[data-amount]")).toHaveText("108000"); // Razorpay gets the discounted amount
+  await expect(checkout.locator("[data-amount]")).toHaveText("118000"); // Razorpay gets the discounted amount
   await checkout.getByRole("button", { name: "Pay", exact: true }).click();
 
   await expect(page).toHaveURL(/\/booking\/SP-[A-Z0-9]{6}\?t=/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Booking confirmed");
   const main = page.locator("main");
-  for (const text of ["3 slots (3 hours)", "Base amount", "₹1,350", "Summer Special (20% OFF)", "−₹270", "Final amount paid", "₹1,080"]) await expect(main).toContainText(text);
+  for (const text of ["3 slots (3 hours)", "Base amount", "₹1,350", "Summer Special (20% OFF)", "−₹170", "Final amount paid", "₹1,180"]) await expect(main).toContainText(text);
 
   // All three hours are taken now.
   const after = await (await request.get(`/api/availability?date=${D5}&duration=60&court=badminton-court-1`)).json();
@@ -622,7 +622,7 @@ test("admin offer: created in the dashboard, shown before payment and charged by
     data: { courtId: after.courts[0].courtId, date: D5, startMinute: 14 * 60, duration: 120, discount: 90_000, total: 100, name: "Discount Hacker", email: "dh@example.com", phone: "9876543210" },
   });
   expect(api.status()).toBe(201);
-  expect(await api.json()).toMatchObject({ subtotal: 90_000, discount: 18_000, amount: 72_000, offer: { name: "Summer Special", discountBps: 2000 } });
+  expect(await api.json()).toMatchObject({ subtotal: 90_000, discount: 8_000, amount: 82_000, offer: { name: "Summer Special", discountType: "PERCENT", discountBps: 2000, amountOff: null } });
 
   // The admin sees the breakdown, and the offer is in use (archive only, no delete).
   await page.goto("/admin/offers");

@@ -7,7 +7,7 @@ import { Button, buttonClass, Spinner } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/field";
 import { formatMoney } from "@/lib/format";
-import { discountAmount, formatPercent, parsePercent, PRESET_PERCENTAGES, type OfferScopeValue } from "@/lib/offers";
+import { formatPercent, offerDiscount, parsePercent, parseRupees, PRESET_AMOUNTS, PRESET_PERCENTAGES, type DiscountType, type OfferScopeValue } from "@/lib/offers";
 import { cn } from "@/lib/utils";
 import { createOfferAction, deleteOfferAction, setOfferActiveAction, setOfferArchivedAction, updateOfferAction } from "@/server/actions/offers";
 import type { ActionResult } from "@/server/actions/result";
@@ -16,7 +16,9 @@ import { FormMessage, fieldError } from "./form-message";
 export type OfferFormValue = {
   id?: string;
   name: string;
+  discountType: DiscountType;
   discountBps: number | null;
+  amountOff: number | null;
   validFrom: string;
   validUntil: string;
   scope: OfferScopeValue;
@@ -62,7 +64,9 @@ function Choice({ name, value, checked, onChange, title, text }: { name: string;
 export function OfferForm({ offer, targets, today }: { offer?: OfferFormValue; targets: OfferTargets; today: string }) {
   const editing = !!offer?.id;
   const [state, dispatch, pending] = useActionState(editing ? updateOfferAction : createOfferAction, null);
+  const [discountType, setDiscountType] = useState<DiscountType>(offer?.discountType ?? "PERCENT");
   const [discount, setDiscount] = useState(offer?.discountBps ? formatPercent(offer.discountBps).replace("%", "") : "");
+  const [amount, setAmount] = useState(offer?.amountOff ? String(offer.amountOff / 100).replace(/\.0+$/, "") : "");
   const [validFrom, setValidFrom] = useState(offer?.validFrom ?? today);
   const [validUntil, setValidUntil] = useState(offer?.validUntil ?? today);
   const [scope, setScope] = useState<OfferScopeValue>(offer?.scope ?? "ALL");
@@ -71,9 +75,19 @@ export function OfferForm({ offer, targets, today }: { offer?: OfferFormValue; t
   const [status, setStatus] = useState(offer?.isActive === false ? "INACTIVE" : "ACTIVE");
 
   const bps = parsePercent(discount);
+  const paise = parseRupees(amount);
+  const fixed = discountType === "FIXED";
+  const valueOk = fixed ? paise !== null : bps !== null;
+  const terms = { discountType, discountBps: fixed ? null : bps, amountOff: fixed ? paise : null };
   const datesBad = !!validFrom && !!validUntil && validUntil < validFrom;
   const sportName = (id: string) => targets.sports.find((s) => s.id === id)?.name ?? "";
-  const example = 145_000; // ₹1,450, e.g. three slots on Badminton Court 1
+  // Worked example on Badminton Court 1's rate card: ₹500 first hour, ₹400 second, ₹450 each after.
+  const examples = [
+    { hours: 1, subtotal: 50_000 },
+    { hours: 2, subtotal: 90_000 },
+    { hours: 3, subtotal: 135_000 },
+    { hours: 4, subtotal: 180_000 },
+  ];
 
   return (
     <form onSubmit={submitWithoutReset(dispatch)} className="space-y-6 p-5 sm:p-6" noValidate>
@@ -84,50 +98,107 @@ export function OfferForm({ offer, targets, today }: { offer?: OfferFormValue; t
         <Input id="offer-name" name="name" maxLength={80} defaultValue={offer?.name ?? ""} placeholder="Summer Special" required autoComplete="off" />
       </Field>
 
-      <div className="space-y-2">
-        <Field id="offer-discount" label="Discount percentage" hint="Pick one or type any percentage above 0 and up to 90 (e.g. 12.5)." error={fieldError(state, "discount") ?? (discount && bps === null ? "Enter a percentage above 0 and up to 90 (at most two decimals)." : undefined)}>
-          <div className="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label="Quick picks" className="flex flex-wrap gap-2">
-              {PRESET_PERCENTAGES.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  aria-pressed={bps === p * 100}
-                  onClick={() => setDiscount(String(p))}
-                  className={cn(
-                    "h-10 rounded-full border-2 px-4 text-sm font-bold transition-colors",
-                    bps === p * 100 ? "border-sun bg-sun text-white" : "border-line bg-white text-ink hover:border-sun/60",
-                  )}
-                >
-                  {p}%
-                </button>
-              ))}
+      <fieldset className="space-y-3">
+        <legend className="mb-2 text-sm font-semibold">Discount type</legend>
+        <div className="grid gap-2 sm:max-w-xl sm:grid-cols-2">
+          <Choice name="discountType" value="PERCENT" checked={!fixed} onChange={() => setDiscountType("PERCENT")} title="Percentage discount" text="e.g. 10%, 20%, 50% OFF" />
+          <Choice name="discountType" value="FIXED" checked={fixed} onChange={() => setDiscountType("FIXED")} title="Fixed amount discount (₹)" text="e.g. ₹100 OFF, once per booking" />
+        </div>
+
+        {!fixed ? (
+          <Field id="offer-discount" label="Discount percentage" hint="Pick one or type any percentage above 0 and up to 90 (e.g. 12.5)." error={fieldError(state, "discount") ?? (discount && bps === null ? "Enter a percentage above 0 and up to 90 (at most two decimals)." : undefined)}>
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="group" aria-label="Quick picks" className="flex flex-wrap gap-2">
+                {PRESET_PERCENTAGES.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    aria-pressed={bps === p * 100}
+                    onClick={() => setDiscount(String(p))}
+                    className={cn(
+                      "h-10 rounded-full border-2 px-4 text-sm font-bold transition-colors",
+                      bps === p * 100 ? "border-sun bg-sun text-white" : "border-line bg-white text-ink hover:border-sun/60",
+                    )}
+                  >
+                    {p}%
+                  </button>
+                ))}
+              </div>
+              <div className="relative w-32">
+                <Input
+                  id="offer-discount"
+                  name="discount"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={discount}
+                  onChange={(e) => setDiscount(e.target.value)}
+                  placeholder="Custom"
+                  className="tabular pr-8"
+                  aria-invalid={!!discount && bps === null}
+                />
+                <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-muted">
+                  %
+                </span>
+              </div>
             </div>
-            <div className="relative w-32">
-              <Input
-                id="offer-discount"
-                name="discount"
-                inputMode="decimal"
-                autoComplete="off"
-                value={discount}
-                onChange={(e) => setDiscount(e.target.value)}
-                placeholder="Custom"
-                className="tabular pr-8"
-                aria-invalid={!!discount && bps === null}
-              />
-              <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-muted">
-                %
-              </span>
+          </Field>
+        ) : (
+          <Field id="offer-amount" label="Amount off (₹)" hint="Taken off once per booking, not per hour. Pick one or type any amount from ₹1 to ₹50,000." error={fieldError(state, "amount") ?? (amount && paise === null ? "Enter an amount from ₹1 to ₹50,000 (at most two decimals)." : undefined)}>
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="group" aria-label="Quick picks" className="flex flex-wrap gap-2">
+                {PRESET_AMOUNTS.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    aria-pressed={paise === r * 100}
+                    onClick={() => setAmount(String(r))}
+                    className={cn(
+                      "h-10 rounded-full border-2 px-4 text-sm font-bold transition-colors",
+                      paise === r * 100 ? "border-sun bg-sun text-white" : "border-line bg-white text-ink hover:border-sun/60",
+                    )}
+                  >
+                    ₹{r}
+                  </button>
+                ))}
+              </div>
+              <div className="relative w-36">
+                <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-muted">
+                  ₹
+                </span>
+                <Input
+                  id="offer-amount"
+                  name="amount"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="Custom"
+                  className="tabular pl-8"
+                  aria-invalid={!!amount && paise === null}
+                />
+              </div>
             </div>
+          </Field>
+        )}
+
+        {valueOk ? (
+          <div className="rounded-xl bg-paper px-3 py-2.5 text-xs text-muted" data-testid="offer-example">
+            <p className="mb-1.5 font-semibold text-ink">Example on Badminton Court 1 (₹500 first hour, ₹400 second, ₹450 each after) — the first hour is never discounted:</p>
+            <ul className="grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
+              {examples.map((e) => {
+                const off = e.hours >= 2 ? offerDiscount(terms, e.subtotal, 50_000) : 0;
+                return (
+                  <li key={e.hours} className="tabular">
+                    {e.hours} {e.hours === 1 ? "hour" : "hours"}: {formatMoney(e.subtotal)} →{" "}
+                    <span className="font-semibold text-ink">{formatMoney(e.subtotal - off)}</span>
+                    {e.hours === 1 ? " (no offer)" : off ? ` (−${formatMoney(off)})` : ""}
+                  </li>
+                );
+              })}
+            </ul>
           </div>
-        </Field>
-        {bps !== null ? (
-          <p className="rounded-xl bg-paper px-3 py-2 text-xs text-muted">
-            Example: a {formatMoney(example)} booking → <span className="font-semibold text-ink">−{formatMoney(discountAmount(example, bps))}</span>, customer pays{" "}
-            <span className="font-semibold text-ink">{formatMoney(example - discountAmount(example, bps))}</span>.
-          </p>
         ) : null}
-      </div>
+      </fieldset>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="offer-from" label="Valid from" hint="First booking date the discount applies to." error={fieldError(state, "validFrom")}>
@@ -185,8 +256,9 @@ export function OfferForm({ offer, targets, today }: { offer?: OfferFormValue; t
       </fieldset>
 
       <div className="rounded-xl border border-line bg-paper px-4 py-3 text-xs leading-relaxed text-muted">
-        Offers apply to hourly bookings of 2 or more slots booked together — not to a single 1-hour slot, and not to monthly plans. If several offers apply to the same booking, only the highest discount is given — offers never stack. Bookings already made
-        keep the price they were charged.
+        Offers apply to hourly bookings of 2 or more slots booked together — not to a single 1-hour slot, and not to monthly plans. The discount applies only from the 2nd hour onwards: the
+        first hour is always charged in full, and at least ₹1 is always left to pay. If several offers apply to the same booking, only the one that saves the customer the most is given —
+        offers never stack. Bookings already made keep the price they were charged.
       </div>
 
       <div className="flex flex-wrap gap-3">

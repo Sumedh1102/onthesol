@@ -22,7 +22,7 @@ import { audit } from "@/server/audit";
 import { getBookingSettings, hoursOf } from "@/server/settings";
 import { bookingRuleViolation, DomainError, isExclusionViolation, isUniqueViolation } from "@/server/errors";
 import { randomCode } from "@/server/security";
-import { bestOffer, offerForSlots, quotePrice, type PriceQuote } from "@/lib/offers";
+import { applicableOffers, quoteBooking, type OfferSummary, type PriceQuote } from "@/lib/offers";
 import { liveOffersOn } from "@/server/services/offers";
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -160,9 +160,9 @@ function assertBookableDate(date: string, settings: BookingSettings) {
 
 /**
  * Slot grid for one date: one court, every court of a sport, or all courts, for bookings of
- * `duration` minutes (any whole number of hours). Each court also carries the offer a booking
- * of it on that date would get (the highest applicable discount), so the booking page can show
- * the same breakdown the server charges.
+ * `duration` minutes (any whole number of hours). Each court also carries the offers that apply
+ * to it on that date (`offers`), so the booking page picks the best one for the hours chosen with
+ * the same function the server charges with (`quoteBooking`).
  */
 export async function getAvailability(input: { date: string; duration: number; sportSlug?: string; courtId?: string; courtSlug?: string }) {
   const settings = await getBookingSettings();
@@ -185,8 +185,14 @@ export async function getAvailability(input: { date: string; duration: number; s
     ...grid,
     courts: grid.courts.map((c) => {
       const court = byId.get(c.courtId)!;
-      const offer = bestOffer(live, { date: input.date, sportId: court.sportId, courtId: court.id });
-      return { ...c, offer: offer ? { id: offer.id, name: offer.name, discountBps: offer.discountBps } : null };
+      const offers: OfferSummary[] = applicableOffers(live, { date: input.date, sportId: court.sportId, courtId: court.id }).map((o) => ({
+        id: o.id,
+        name: o.name,
+        discountType: o.discountType,
+        discountBps: o.discountBps,
+        amountOff: o.amountOff,
+      }));
+      return { ...c, offers };
     }),
   };
 }
@@ -194,15 +200,15 @@ export async function getAvailability(input: { date: string; duration: number; s
 export type HourlyAvailability = Awaited<ReturnType<typeof getAvailability>>;
 
 /**
- * The price breakdown of an hourly booking: the court's price for the slots, the best offer
- * valid on the booking date and the final amount. Everything comes from the database; nothing
- * the browser sends is used.
+ * The price breakdown of an hourly booking: the court's price for the slots, the offer valid on
+ * the booking date that saves the most (discounting only the hours after the first) and the
+ * final amount. Everything comes from the database; nothing the browser sends is used.
  */
 export async function quoteHourly(conn: DbOrTx, court: Court, date: string, duration: Duration): Promise<PriceQuote> {
   const subtotal = priceForDuration(court, duration);
-  const offer = bestOffer(await liveOffersOn(conn, date), { date, sportId: court.sportId, courtId: court.id });
+  const candidates = applicableOffers(await liveOffersOn(conn, date), { date, sportId: court.sportId, courtId: court.id });
   // Offers need 2+ slots booked together; a 1-hour booking pays the full price.
-  return quotePrice(subtotal, offerForSlots(offer, duration / 60));
+  return quoteBooking({ subtotal, firstHourPrice: priceForDuration(court, 60), slots: duration / 60 }, candidates);
 }
 
 /**
@@ -436,7 +442,9 @@ export async function createBookingHold(input: CreateHoldInput): Promise<Booking
             total: quote.total,
             offerId: quote.offer?.id ?? null,
             offerName: quote.offer?.name ?? null,
+            offerDiscountType: quote.offer?.discountType ?? null,
             offerDiscountBps: quote.offer?.discountBps ?? null,
+            offerAmountOff: quote.offer?.amountOff ?? null,
             status: "PENDING",
             source: "ONLINE",
             notes: input.notes || null,

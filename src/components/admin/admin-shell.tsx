@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgePercent, CalendarDays, CreditCard, LayoutDashboard, LogOut, Menu, ScrollText, SquareStack, UserRound, Users, X } from "lucide-react";
+import { BadgePercent, CalendarDays, CreditCard, Images, LayoutDashboard, LogOut, Menu, ScrollText, SquareStack, UserRound, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -13,6 +13,7 @@ const ICONS: Record<NavItem["icon"], typeof LayoutDashboard> = {
   bookings: CalendarDays,
   courts: SquareStack,
   offers: BadgePercent,
+  media: Images,
   payments: CreditCard,
   staff: Users,
   activity: ScrollText,

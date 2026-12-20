@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { OFFER_SCOPES, parsePercent } from "@/lib/offers";
+import { DISCOUNT_TYPES, OFFER_SCOPES, parsePercent, parseRupees } from "@/lib/offers";
 import { isoDate, uuid } from "@/lib/validation";
 import { assertPermission } from "@/server/auth/guards";
 import { refreshPublicPages } from "@/server/cache";
@@ -12,7 +12,8 @@ import { formObject, toActionError, type ActionResult } from "./result";
 
 /**
  * Offers & Discounts (/admin/offers). ADMIN-only: every action checks the permission on the
- * server. The service re-validates everything (dates, percentage, sport/court) before saving.
+ * server. The service re-validates everything (dates, discount type and value, sport/court)
+ * before saving.
  */
 
 const DENIED = "Only an administrator can manage offers.";
@@ -29,20 +30,23 @@ const offerSchema = z
       .string()
       .transform((v) => v.replace(/\s+/g, " ").trim())
       .pipe(z.string().min(2, "Give the offer a name").max(80, "Keep the name under 80 characters")),
-    discount: z.string().transform((v, ctx) => {
-      const bps = parsePercent(v);
-      if (bps === null) {
-        ctx.addIssue({ code: "custom", message: "Enter a percentage above 0 and up to 90 (at most two decimals)" });
-        return z.NEVER;
-      }
-      return bps;
-    }),
+    discountType: z.enum(DISCOUNT_TYPES, { error: "Choose a percentage or a fixed amount discount" }).default("PERCENT"),
+    discount: z.string().optional().default(""),
+    amount: z.string().optional().default(""),
     validFrom: isoDate,
     validUntil: isoDate,
     scope: z.enum(OFFER_SCOPES, { error: "Choose what the offer applies to" }),
     sportId: optionalId.optional().default(null),
     courtId: optionalId.optional().default(null),
     status: z.enum(["ACTIVE", "INACTIVE"], { error: "Choose a status" }),
+  })
+  .superRefine((o, ctx) => {
+    if (o.discountType === "PERCENT" && parsePercent(o.discount) === null) {
+      ctx.addIssue({ code: "custom", path: ["discount"], message: "Enter a percentage above 0 and up to 90 (at most two decimals)" });
+    }
+    if (o.discountType === "FIXED" && parseRupees(o.amount) === null) {
+      ctx.addIssue({ code: "custom", path: ["amount"], message: "Enter an amount from ₹1 to ₹50,000 (at most two decimals)" });
+    }
   })
   .refine((o) => o.validUntil >= o.validFrom, { message: "The end date can't be earlier than the start date", path: ["validUntil"] })
   .refine((o) => o.scope !== "SPORT" || !!o.sportId, { message: "Choose a sport", path: ["sportId"] })
@@ -51,7 +55,9 @@ const offerSchema = z
 function toInput(o: z.infer<typeof offerSchema>): OfferInput {
   return {
     name: o.name,
-    discountBps: o.discount,
+    discountType: o.discountType,
+    discountBps: o.discountType === "PERCENT" ? parsePercent(o.discount) : null,
+    amountOff: o.discountType === "FIXED" ? parseRupees(o.amount) : null,
     validFrom: o.validFrom,
     validUntil: o.validUntil,
     scope: o.scope,

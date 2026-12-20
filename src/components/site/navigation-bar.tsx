@@ -3,7 +3,7 @@
 import { Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Wordmark } from "@/components/brand/wordmark";
 import { buttonClass } from "@/components/ui/button";
 import { site } from "@/content/site";
@@ -18,8 +18,11 @@ export const NAV_LINKS = [
   { href: "/#contact", id: "contact", label: "Contact" },
 ] as const;
 
+/** Shown (before Contact) only while the gallery has published photos or videos. */
+const GALLERY_LINK = { href: "/#gallery", id: "gallery", label: "Gallery" } as const;
+
 /** Sections tracked for the active link; the booking section has the button instead of a link. */
-const TRACKED = [...NAV_LINKS.map((l) => l.id), "book"];
+const TRACKED = [...NAV_LINKS.map((l) => l.id), GALLERY_LINK.id, "book"];
 
 /** The home-page section currently in view, for highlighting its link. */
 function useActiveSection(enabled: boolean) {
@@ -53,8 +56,9 @@ function useActiveSection(enabled: boolean) {
  * with a hairline border and a soft shadow once the page scrolls. Below 1280px the links open in a full-screen menu: Escape or a link
  * closes it, focus moves into it when it opens and back to the button when it closes.
  */
-export function NavigationBar() {
+export function NavigationBar({ ticker, showGallery = false }: { ticker?: ReactNode; showGallery?: boolean } = {}) {
   const onHome = usePathname() === "/";
+  const links = showGallery ? [...NAV_LINKS.slice(0, -1), GALLERY_LINK, NAV_LINKS[NAV_LINKS.length - 1]!] : [...NAV_LINKS];
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const active = useActiveSection(onHome);
@@ -111,13 +115,15 @@ export function NavigationBar() {
         filled ? "border-line shadow-[0_8px_24px_-16px_rgb(11_51_38/0.35)]" : "border-line/70",
       )}
     >
+      {/* Offer announcement bar (renders nothing without current offers). */}
+      {ticker}
       <nav aria-label="Main" className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:h-[4.5rem] sm:px-6 lg:px-8">
         <Link href="/#top" className="rounded-lg" aria-label={`${site.name} — home`} onClick={() => setOpen(false)}>
           <Wordmark eager tone="dark" size="sm" imageClassName="h-12 sm:h-14" />
         </Link>
 
         <ul className="hidden items-center gap-1 xl:flex">
-          {NAV_LINKS.map((l) => {
+          {links.map((l) => {
             const current = onHome && active === l.id;
             return (
               <li key={l.href}>
@@ -154,9 +160,9 @@ export function NavigationBar() {
         </div>
       </nav>
 
-      <div id="mobile-menu" ref={menu} hidden={!open} className="fixed inset-x-0 top-16 bottom-0 overflow-y-auto border-t border-line bg-white px-4 pt-4 pb-10 sm:top-[4.5rem] sm:px-6 xl:hidden">
+      <div id="mobile-menu" ref={menu} hidden={!open} className="fixed inset-x-0 top-[calc(4rem+var(--ticker-h))] bottom-0 overflow-y-auto border-t border-line bg-white px-4 pt-4 pb-10 sm:top-[calc(4.5rem+var(--ticker-h))] sm:px-6 xl:hidden">
         <ul className="mx-auto max-w-3xl">
-          {NAV_LINKS.map((l) => (
+          {links.map((l) => (
             <li key={l.href}>
               <Link
                 href={l.href}

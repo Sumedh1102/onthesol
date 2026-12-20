@@ -3,6 +3,23 @@ import type { NextConfig } from "next";
 const isProd = process.env.NODE_ENV === "production";
 
 /**
+ * Vercel Blob (media gallery): the browser uploads to the Blob API and plays videos / shows photos
+ * from the store's public host. In development and tests the API can point at the local fake
+ * (tests/fake-blob.ts) through NEXT_PUBLIC_VERCEL_BLOB_API_URL; production never allows it.
+ */
+const BLOB_API = "https://vercel.com https://*.blob.vercel-storage.com";
+const BLOB_FILES = "https://*.public.blob.vercel-storage.com";
+const fakeBlob = (() => {
+  const url = process.env.NEXT_PUBLIC_VERCEL_BLOB_API_URL;
+  if (isProd || !url) return "";
+  try {
+    return ` ${new URL(url).origin}`;
+  } catch {
+    return "";
+  }
+})();
+
+/**
  * Content Security Policy. Scripts are limited to our origin plus Razorpay Checkout
  * (Next.js' own inline bootstrap scripts need 'unsafe-inline' without per-request nonces);
  * frames and API calls to Razorpay. Dev additionally needs eval and websockets for Fast Refresh.
@@ -11,11 +28,12 @@ const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' https://checkout.razorpay.com${isProd ? "" : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
+  `img-src 'self' data: blob: https:${fakeBlob}`,
   "font-src 'self' data:",
-  `connect-src 'self' https://*.razorpay.com${isProd ? "" : " ws: wss:"}`,
-  "frame-src 'self' https://*.razorpay.com",
-  "media-src 'self'",
+  `connect-src 'self' https://*.razorpay.com ${BLOB_API}${fakeBlob}${isProd ? "" : " ws: wss:"}`,
+  // Google Maps embed of the academy's location (contact section).
+  "frame-src 'self' https://*.razorpay.com https://www.google.com",
+  `media-src 'self' blob: ${BLOB_FILES}${fakeBlob}`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
@@ -39,6 +57,8 @@ const nextConfig: NextConfig = {
   images: {
     formats: ["image/avif", "image/webp"],
     qualities: [70, 75, 80],
+    // Gallery photos uploaded in /admin/media (Vercel Blob public URLs).
+    remotePatterns: [{ protocol: "https", hostname: "*.public.blob.vercel-storage.com" }],
   },
   serverExternalPackages: ["pg"],
   async headers() {

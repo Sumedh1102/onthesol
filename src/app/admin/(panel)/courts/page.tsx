@@ -13,12 +13,13 @@ import { describeHours } from "@/lib/booking/rules";
 import { getScheduleForDate, listCourtsAdmin } from "@/server/queries/admin";
 import { bookingWindow } from "@/server/services/bookings";
 import { getBookingSettings, hoursOf } from "@/server/settings";
-import { requireStaff } from "@/server/auth/guards";
+import { requirePermission } from "@/server/auth/guards";
 
 export const metadata = { title: "Courts" };
 
 export default async function AdminCourtsPage({ searchParams }: PageProps<"/admin/courts">) {
-  const staff = await requireStaff();
+  // ADMIN-only section: supervisors are sent back to the dashboard (the proxy does it too).
+  const staff = await requirePermission("courts.view");
   const canEdit = can(staff.role, "hours.edit");
   const { date: dateParam } = await searchParams;
   const settings = await getBookingSettings();

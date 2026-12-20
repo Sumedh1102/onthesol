@@ -27,7 +27,12 @@ the main actions and a feature strip, a card per sport (sports come from the dat
 site never assumes a fixed number), live court availability, the full
 **court rental rates** section (hourly and monthly, from the database — a table on desktop, cards
 on phones), about the academy with its coaching credentials, the booking flow, contact details,
-and policy pages. No account is needed to book.
+and policy pages. No account is needed to book. Above the navigation a sliding **offers bar**
+lists the offers that are live today (hidden when there are none); a **launch poster** greets
+first-time visitors once (dismissal remembered per poster image); the About section carries the
+academy's story, vision and founder; the **Gallery** (`#gallery` on the home page and `/gallery`)
+shows the photos and videos staff publish; Contact has a Google map of the academy with a
+**Get Directions** button.
 
 **Booking flow** — sport (each sport also has its own page, `/book/<sport>`) → court (with
 surface, live availability and prices; "coming soon" courts are shown but can't be chosen) →
@@ -59,12 +64,23 @@ payment from Razorpay (order, amount, currency, status) before confirming. Webho
 scheduled reconciliation job confirm payments whose browser callback never arrived. Everything
 is idempotent; late or duplicate payments are refunded automatically.
 
+**Offers** — percentage or fixed-amount (₹) discounts, set by an administrator under
+*Offers & Discounts*. They apply only to hourly bookings of 2+ hours and only to the 2nd hour
+onwards: the first hour is always full price (Badminton Court 1 at 50% → 2 h ₹700, 3 h ₹925,
+4 h ₹1,150; ₹100 off → ₹800, ₹1,250, ₹1,700). A fixed amount comes off once per booking, never
+more than the 2nd-hour-onwards amount, and at least ₹1 is always payable. Offers never stack: the
+one that saves the customer the most wins. The server computes the price and stores the base
+amount, discount type and value, discount and final amount on the booking.
+
 **Admin** (`/admin`, one login, no public sign-up) — overview from real data (today's and
 upcoming bookings, confirmed, pending payments, cancellations, amount collected), a day schedule
 for all courts, booking search and detail with explicit *cancel* or *cancel and refund*,
 per-court blocking for maintenance/events (never over an existing booking), each court's status,
 surface and rate card (1 h, 2 h, monthly plans), the online booking hours, payments, password
-change.
+change, offers, the **Media Gallery** (upload, caption, alt text, reorder, publish/unpublish,
+delete), staff and the activity log. Supervisors see the overview, bookings (cancel without
+refund), payments and their own password; courts, offers, media, staff and the activity log are
+administrator-only (enforced by the proxy, every page and every server action).
 
 ## Booking rules
 
@@ -113,6 +129,8 @@ Without Razorpay keys the site works but online booking shows as unavailable. Ad
 | `NEXT_PUBLIC_SITE_URL` | production | public URL for metadata and email links |
 | `RESEND_API_KEY`, `EMAIL_FROM` | recommended | PDF receipt to the customer and booking notification to the owner after each verified payment; reminders and refund notices. `EMAIL_FROM` must be on a domain verified in Resend |
 | `BOOKING_NOTIFICATION_EMAIL` | optional | where owner booking notifications go (default `onthesol74@gmail.com`) |
+| `BLOB_READ_WRITE_TOKEN` | for the gallery | Vercel Blob store token: uploads go straight from the admin's browser to Blob (never through the app or its filesystem). Without it the Media Gallery shows "storage not configured" and the public gallery stays hidden. On Vercel it is set automatically when you connect a Blob store to the project |
+| `VERCEL_BLOB_API_URL`, `NEXT_PUBLIC_VERCEL_BLOB_API_URL` | tests only | point the Blob SDK at the local stand-in `tests/fake-blob.ts`; never set them in production |
 | `SEED_DEMO_DATA` | demo only | load the demo facility into an empty database |
 
 ## Commands

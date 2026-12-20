@@ -146,22 +146,23 @@ describe("successful payments send the receipt and the owner notification", () =
 
   it("TEST 4 · discounted booking: base, discount, offer and the amount actually captured", async () => {
     const { sportId } = await court("badminton-court-2");
-    await createOffer({ name: "Receipt Offer", discountBps: 2000, validFrom: DAY, validUntil: DAY, scope: "SPORT", sportId, courtId: null, isActive: true }, null as unknown as string);
+    // A fixed ₹100 offer: taken once from the hours after the first (₹400 + ₹300 → ₹600).
+    await createOffer({ name: "Receipt Offer", discountType: "FIXED", discountBps: null, amountOff: 10_000, validFrom: DAY, validUntil: DAY, scope: "SPORT", sportId, courtId: null, isActive: true }, null as unknown as string);
     const flow = await payHourly("badminton-court-2", 10 * H, 2);
-    expect([flow.booking.subtotal, flow.booking.discount, flow.booking.total]).toEqual([70_000, 14_000, 56_000]);
+    expect([flow.booking.subtotal, flow.booking.discount, flow.booking.total]).toEqual([70_000, 10_000, 60_000]);
     await confirm(flow);
     const [payment] = await db.select().from(payments).where(eq(payments.bookingId, flow.booking.id));
-    expect(payment!.amount).toBe(56_000);
+    expect(payment!.amount).toBe(60_000);
     const doc = await receiptForBooking(flow.booking.id);
     expect(doc!.receipt.amountRows).toEqual([
       ["Base booking amount", "₹700.00"],
-      ["Applicable discount", "-₹140.00"],
-      ["Offer applied", "Receipt Offer (20% OFF)"],
-      ["Final amount paid", "₹560.00"],
+      ["Applicable discount", "-₹100.00"],
+      ["Offer applied", "Receipt Offer (₹100 OFF)"],
+      ["Final amount paid", "₹600.00"],
     ]);
     const [toCustomer] = byRecipient(await emails(), customer.email);
-    expect(toCustomer!.text).toContain("Final amount paid: ₹560.00");
-    expect(toCustomer!.text).toContain("Offer applied: Receipt Offer (20% OFF)");
+    expect(toCustomer!.text).toContain("Final amount paid: ₹600.00");
+    expect(toCustomer!.text).toContain("Offer applied: Receipt Offer (₹100 OFF)");
   });
 });
 

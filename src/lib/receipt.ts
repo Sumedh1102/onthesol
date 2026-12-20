@@ -10,7 +10,7 @@
 import { bookingSlotsLabel, isMonthlyBooking } from "@/lib/booking/describe";
 import { rentalDays } from "@/lib/booking/monthly";
 import { formatDate, formatDuration, formatMinutes, formatMoney, formatTimeRange } from "@/lib/format";
-import { formatPercent } from "@/lib/offers";
+import { offerSnapshotLabel, type DiscountType } from "@/lib/offers";
 
 /** The two tracked booking notifications (notification_deliveries.kind). */
 export const NOTIFICATION_KIND = {
@@ -32,7 +32,9 @@ export type ReceiptSource = {
     discount: number;
     total: number;
     offerName: string | null;
+    offerDiscountType?: DiscountType | null;
     offerDiscountBps: number | null;
+    offerAmountOff?: number | null;
     customerName: string;
     customerEmail: string | null;
     customerPhone: string;
@@ -118,7 +120,7 @@ export function buildReceipt(src: ReceiptSource): Receipt {
     ];
   }
 
-  const offer = b.discount > 0 ? (b.offerName ? `${b.offerName}${b.offerDiscountBps ? ` (${formatPercent(b.offerDiscountBps)} OFF)` : ""}` : "Discount") : null;
+  const offer = b.discount > 0 ? offerSnapshotLabel(b) : null;
   const amounts = { base: b.subtotal, discount: b.discount, offer, paid: payment.amount };
   const amountRows: [string, string][] = [
     ["Base booking amount", formatMoney(amounts.base, { precise: true })],
